@@ -1,7 +1,7 @@
 package com.hartmann.e2e.scenarios
 
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import com.hartmann.e2e.support.api.inventory.InventoryApi
 import com.hartmann.e2e.support.api.order.OrderApi
@@ -16,10 +16,10 @@ class CustomerCancelBeforePickupE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel order - before pickup cancels the shipment, releases the reservation and refunds the customer`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
-        val paymentUrl = DockerComposeStack.paymentServiceUrl
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
+        val paymentUrl = E2eEnvironment.paymentServiceUrl
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
 
         val quantity = 1
         val product = E2eSharedSteps.createScenarioProduct(inventoryUrl, BigDecimal("79.99"))

@@ -1,4 +1,4 @@
-package com.hartmann.e2e.support.api.common
+package com.hartmann.e2e.support.api.response.util
 
 import io.restassured.response.ValidatableResponse
 import org.assertj.core.api.Assertions.assertThat

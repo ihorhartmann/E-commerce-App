@@ -1,6 +1,6 @@
 package com.hartmann.e2e.support.seed
 
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import java.sql.DriverManager
 import java.time.Instant
 
@@ -25,9 +25,9 @@ object OrderSequenceSeeder {
 
     private fun restart() {
         DriverManager.getConnection(
-            DockerComposeStack.postgresJdbcUrl,
-            DockerComposeStack.postgresUser,
-            DockerComposeStack.postgresPassword,
+            E2eEnvironment.postgresJdbcUrl,
+            E2eEnvironment.postgresUser,
+            E2eEnvironment.postgresPassword,
         ).use { connection ->
             connection.createStatement().use { statement ->
                 statement.execute(

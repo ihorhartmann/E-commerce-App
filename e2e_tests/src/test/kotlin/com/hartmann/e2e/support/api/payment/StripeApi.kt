@@ -1,6 +1,6 @@
 package com.hartmann.e2e.support.api.payment
 
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import io.restassured.RestAssured.given
 import io.restassured.response.ValidatableResponse
 
@@ -18,7 +18,7 @@ object StripeApi {
     fun confirmPaymentIntent(clientSecret: String, paymentMethod: String): ValidatableResponse {
         val paymentIntentId = paymentIntentIdFromClientSecret(clientSecret)
         return given()
-            .auth().preemptive().basic(DockerComposeStack.stripePublishableKey, "")
+            .auth().preemptive().basic(E2eEnvironment.stripePublishableKey, "")
             .formParam("client_secret", clientSecret)
             .formParam("payment_method", paymentMethod)
             .post("https://api.stripe.com/v1/payment_intents/$paymentIntentId/confirm")

@@ -1,8 +1,8 @@
 package com.hartmann.e2e.scenarios
 
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
-import com.hartmann.e2e.support.api.common.assertProblem
+import com.hartmann.e2e.support.environment.E2eEnvironment
+import com.hartmann.e2e.support.api.response.util.assertProblem
 import com.hartmann.e2e.support.api.order.AddressRequest
 import com.hartmann.e2e.support.api.inventory.InventoryApi
 import com.hartmann.e2e.support.api.order.OrderApi
@@ -17,8 +17,8 @@ class InsufficientStockE2eTest : E2eScenarioTest() {
 
     @Test
     fun `place order - rejected synchronously when requested quantity exceeds available stock, nothing reserved and no order created`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
 
         val productId = ProductSeeder.laptopId
         val product = InventoryApi.getProduct(inventoryUrl, productId)

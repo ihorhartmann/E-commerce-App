@@ -1,8 +1,8 @@
 package com.hartmann.e2e.scenarios
 
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
-import com.hartmann.e2e.support.api.common.assertProblem
+import com.hartmann.e2e.support.environment.E2eEnvironment
+import com.hartmann.e2e.support.api.response.util.assertProblem
 import com.hartmann.e2e.support.api.order.AddressRequest
 import com.hartmann.e2e.support.api.inventory.CreateProductRequest
 import com.hartmann.e2e.support.api.inventory.InventoryApi
@@ -20,8 +20,8 @@ class PaymentIntentCreationFailsE2eTest : E2eScenarioTest() {
 
     @Test
     fun `place order - PaymentIntent creation fails synchronously below Stripe's minimum charge, reservation released`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
 
         // Stripe synchronously rejects PaymentIntent creation for amounts below its EUR minimum
         // charge (0.50 EUR) - a real, deterministic trigger for submitPayment's synchronous failure

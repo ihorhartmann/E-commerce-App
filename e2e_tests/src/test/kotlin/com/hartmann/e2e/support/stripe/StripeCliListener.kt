@@ -1,13 +1,13 @@
 package com.hartmann.e2e.support.stripe
 
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
  * Runs `stripe listen` for the whole suite so payment-service receives Stripe's real webhooks
- * (payment confirmation, decline, refund). Lifecycle mirrors DockerComposeStack: start() is
+ * (payment confirmation, decline, refund). Lifecycle mirrors the seeders: start() is
  * idempotent, stop() runs once after the whole suite.
  */
 object StripeCliListener {
@@ -20,8 +20,9 @@ object StripeCliListener {
         process = ProcessBuilder(
             "stripe", "listen",
             "--all-snapshot",
-            "--forward-to", "${DockerComposeStack.paymentServiceUrl}/api/v1/webhooks/stripe",
-            "--api-key", DockerComposeStack.stripeSecretKey,
+            // through the shop's origin, as Stripe's own deliveries come: Traefik's route to the payment-service
+            "--forward-to", "${E2eEnvironment.shopUrl}/api/v1/webhooks/stripe",
+            "--api-key", E2eEnvironment.stripeSecretKey,
         ).redirectErrorStream(true).start()
 
         awaitReady()
@@ -56,9 +57,9 @@ object StripeCliListener {
             "stripe listen did not become ready within ${READY_TIMEOUT_SECONDS}s. " +
                 "Process alive=${process.isAlive}, output:\n${output.joinToString("\n").ifBlank { "<none>" }}"
         }
-        check(signingSecret == DockerComposeStack.stripeWebhookSecret) {
+        check(signingSecret == E2eEnvironment.stripeWebhookSecret) {
             "stripe listen's webhook signing secret ($signingSecret) does not match " +
-                "STRIPE_WEBHOOK_SECRET (${DockerComposeStack.stripeWebhookSecret})"
+                "STRIPE_WEBHOOK_SECRET (${E2eEnvironment.stripeWebhookSecret})"
         }
     }
 }

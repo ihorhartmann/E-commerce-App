@@ -1,11 +1,11 @@
 package com.hartmann.e2e.scenarios
 
-import com.hartmann.e2e.support.api.common.assertProblem
+import com.hartmann.e2e.support.api.response.util.assertProblem
 import com.hartmann.e2e.support.api.order.OrderApi
 import com.hartmann.e2e.support.api.payment.PaymentApi
 import com.hartmann.e2e.support.api.shipping.ShippingApi
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
@@ -21,10 +21,10 @@ class CustomerCancelRejectedE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel order - rejected once the order is delivered, with nothing refunded`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val paymentUrl = DockerComposeStack.paymentServiceUrl
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, BigDecimal("79.99"))
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val paymentUrl = E2eEnvironment.paymentServiceUrl
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, BigDecimal("79.99"))
         val order = E2eSharedSteps.placeOrderUntilShipmentCreated(orderUrl, paymentUrl, product.id, 1)
         val shipmentId = requireNotNull(order.shipment).id
         ShippingApi.pickup(shippingUrl, TestUser.COURIER1, shipmentId)
@@ -44,9 +44,10 @@ class CustomerCancelRejectedE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel order - another customer's order is reported as not found and stays as it is`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, BigDecimal("79.99"))
-        val order = E2eSharedSteps.placeOrderUntilShipmentCreated(orderUrl, DockerComposeStack.paymentServiceUrl, product.id, 1)
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, BigDecimal("79.99"))
+        val order =
+            E2eSharedSteps.placeOrderUntilShipmentCreated(orderUrl, E2eEnvironment.paymentServiceUrl, product.id, 1)
 
         val otherCustomerResponse = OrderApi.requestOrderCancellation(orderUrl, TestUser.CLIENT2, order.id)
         val courierResponse = OrderApi.requestOrderCancellation(orderUrl, TestUser.COURIER1, order.id)

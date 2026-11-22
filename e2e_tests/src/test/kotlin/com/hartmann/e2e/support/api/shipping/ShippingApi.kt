@@ -1,5 +1,7 @@
 package com.hartmann.e2e.support.api.shipping
 
+import com.hartmann.e2e.support.api.response.util.MAX_PAGE_SIZE
+import com.hartmann.e2e.support.api.response.util.itemsFromAllPages
 import com.hartmann.e2e.support.auth.TestUser
 import com.hartmann.e2e.support.auth.givenAs
 import io.restassured.http.ContentType
@@ -27,6 +29,18 @@ object ShippingApi {
     /** The courier's shipments still to deliver or bring back, oldest first. */
     fun getCourierActiveShipments(baseUrl: String, courier: TestUser, page: Int, size: Int): ShipmentListResponse =
         getShipmentList(baseUrl, courier, "mine", page, size)
+
+    /** Every shipment no courier has picked up yet, every page of them. */
+    fun getAllAvailableShipments(baseUrl: String, courier: TestUser): List<ShipmentResponse> =
+        itemsFromAllPages { page ->
+            getAvailableShipments(baseUrl, courier, page, MAX_PAGE_SIZE).let { it.items to it.totalPages }
+        }
+
+    /** Every shipment the courier still has to deliver or bring back, every page of them. */
+    fun getAllCourierActiveShipments(baseUrl: String, courier: TestUser): List<ShipmentResponse> =
+        itemsFromAllPages { page ->
+            getCourierActiveShipments(baseUrl, courier, page, MAX_PAGE_SIZE).let { it.items to it.totalPages }
+        }
 
     /** Assigns the shipment to the courier; only they may deliver, lose or return it afterwards. */
     fun pickup(baseUrl: String, courier: TestUser, shipmentId: Long): ShipmentResponse =
