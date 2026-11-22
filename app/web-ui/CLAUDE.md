@@ -8,24 +8,27 @@
 
 ## What it is
 
-A browser client of the Gateway, for every role: the catalog (everyone; admins create and edit products), the cart
+A browser client of the services, for every role: the catalog (everyone; admins create and edit products), the cart
 and checkout with the Stripe payment (customers), the customer's orders, and the courier's shipments. It holds no
 business rules of its own beyond checking a form before sending it - the services own all of them.
 
 ## Deployment and authentication
 
 * The production build is static files (`build/dist/js/productionExecutable`), served by nginx
-  (`nginx/default.conf.template`) - and nothing else. Caddy stands in front of it and sends `/api`, `/oauth2`,
-  `/login` and `/logout` to the Gateway on the same origin (`config/caddy/shop.caddy`), so the browser sees a single
-  origin: the Gateway's session cookie, its CSRF cookie and the OAuth2 redirects all work without CORS. The Gateway
-  knows nothing about the UI, nor the UI's nginx about the Gateway.
-* Signing in is a full page navigation to `/oauth2/authorization/keycloak`; signing out is a form POST to `/logout`
-  carrying the CSRF token (`BrowserAuthFlowLauncher`). The browser never sees a token - only the `HttpOnly` session cookie.
-* `GET /api/v1/me` (the Gateway's own endpoint) tells who is signed in and their roles; `204 No Content` means a
-  guest (not `401`, which the browser would log as a failed request on every page load). The UI
-  uses the roles only to choose what to show - every service still checks them itself.
-* Every state-changing request carries the CSRF token (`X-XSRF-TOKEN`, from the `XSRF-TOKEN` cookie) and an
-  `Idempotency-Key` (`HttpClientFactory`). A request that got no response at all is retried with the same key.
+  (`nginx/default.conf.template`) - and nothing else; an `/api` path that reaches it is one no route takes, answered
+  with a 404 problem. Traefik stands in front of it and sends `/oauth2/*` to oauth2-proxy and the API's paths to the
+  services on the same origin (`infrastructure/kubernetes/base/ecommerce/routes.yaml`), so the browser sees a single
+  origin: oauth2-proxy's session cookie and the OAuth2 redirects work without CORS. Neither knows anything about the UI.
+* Signing in is a full page navigation to `/oauth2/start?rd=<the current page>`; signing out one to
+  `/oauth2/sign_out?rd=/`, which ends the Keycloak session too (`BrowserAuthFlowLauncher`). The browser never sees a
+  token - only the `HttpOnly` session cookie.
+* `GET /oauth2/userinfo` (oauth2-proxy's own endpoint) tells who is signed in - `user` is the token's `sub` - and their
+  roles (`groups`, from the realm client's `roles` claim); `401` means a guest, which the browser's console shows as a
+  failed request on a guest's page load. The UI uses the roles only to choose what to show - every service still
+  checks them itself.
+* Every state-changing request carries an `Idempotency-Key` (`HttpClientFactory`); a request that got no response at
+  all is retried with the same key. No CSRF token: the session cookie is `SameSite=Lax`, and Traefik routes no cookie
+  request to the API that the browser marks as coming from another site.
 * Values that differ per environment come from `/config.json`, which nginx renders from env vars (in development,
   the dev server - `webpack.config.d/dev-server.js`). The container doesn't start if `WEB_UI_PORT` or
   `STRIPE_PUBLISHABLE_KEY` is missing (`nginx/00-require-env.sh`).
@@ -78,9 +81,12 @@ hold.
 
 * Production bundle: `./gradlew jsBrowserDistribution`.
 * Dev server, for working on the UI: it serves the app straight from the sources and reloads the page on every
-  change, instead of the `web-ui` image, which has to be rebuilt for each one. The rest of the stack runs in Docker,
-  except `caddy` (`docker compose stop caddy`): the dev server takes over its port and forwards the gateway's paths
-  itself (`webpack.config.d/dev-server.js`). `WEB_UI_PORT=3000 GATEWAY_URL=http://localhost:8080 STRIPE_PUBLISHABLE_KEY=pk_test_... ./gradlew jsBrowserDevelopmentRun --continuous`.
+  change, instead of the `web-ui` image, which has to be rebuilt for each one. The rest of the stack runs in the local
+  cluster (`infrastructure/kubernetes/scripts/start-k3d-stack.sh`); the dev server serves the app on its own port and
+  forwards the API's and oauth2-proxy's paths to the cluster's shop origin (`webpack.config.d/dev-server.js`):
+  `WEB_UI_PORT=3000 SHOP_URL=http://localhost STRIPE_PUBLISHABLE_KEY=pk_test_... ./gradlew jsBrowserDevelopmentRun --continuous`.
+  After signing in, oauth2-proxy brings the browser back to the cluster's own UI (http://localhost): the session cookie
+  is the host's, whatever the port, so http://localhost:3000 is signed in too.
 * Tests: `./gradlew jsNodeTest`.
 
 ## Tests

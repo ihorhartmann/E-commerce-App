@@ -1,42 +1,27 @@
 package com.hartmann.core.auth
 
-import com.hartmann.core.network.CSRF_COOKIE
-import com.hartmann.core.network.readCookie
-import kotlinx.browser.document
 import kotlinx.browser.window
-import org.w3c.dom.HTMLFormElement
-import org.w3c.dom.HTMLInputElement
 
 class BrowserAuthFlowLauncher private constructor() : AuthFlowLauncher {
-    // Spring Security's OAuth2 login endpoint: redirects to Keycloak and, once signed in, back to the app
+    // oauth2-proxy's sign-in: redirects to Keycloak and, once signed in, back to the page the user was on (rd)
     override fun signIn() {
-        window.location.assign(LOGIN_PATH)
+        val currentPage = window.location.pathname + window.location.search
+        window.location.assign("$SIGN_IN_PATH?$REDIRECT_PARAMETER=${encodeURIComponent(currentPage)}")
     }
 
-    /**
-     * Signing out has to be a real form POST, not a fetch: the gateway answers with a redirect to Keycloak's
-     * end-session page, which only a page navigation follows. The CSRF token goes along as the `_csrf` form field.
-     */
+    // a page navigation: oauth2-proxy drops its session cookie, ends the Keycloak session and redirects to the shop
     override fun signOut() {
-        val form = document.createElement("form") as HTMLFormElement
-        form.method = "post"
-        form.action = LOGOUT_PATH
-        readCookie(CSRF_COOKIE)?.let { token ->
-            val input = document.createElement("input") as HTMLInputElement
-            input.type = "hidden"
-            input.name = CSRF_FORM_FIELD
-            input.value = token
-            form.appendChild(input)
-        }
-        document.body?.appendChild(form)
-        form.submit()
+        window.location.assign("$SIGN_OUT_PATH?$REDIRECT_PARAMETER=${encodeURIComponent(HOME_PATH)}")
     }
 
     companion object {
-        private const val LOGIN_PATH = "/oauth2/authorization/keycloak"
-        private const val LOGOUT_PATH = "/logout"
-        private const val CSRF_FORM_FIELD = "_csrf"
+        private const val SIGN_IN_PATH = "/oauth2/start"
+        private const val SIGN_OUT_PATH = "/oauth2/sign_out"
+        private const val REDIRECT_PARAMETER = "rd"
+        private const val HOME_PATH = "/"
 
         fun create(): AuthFlowLauncher = BrowserAuthFlowLauncher()
     }
 }
+
+private external fun encodeURIComponent(component: String): String

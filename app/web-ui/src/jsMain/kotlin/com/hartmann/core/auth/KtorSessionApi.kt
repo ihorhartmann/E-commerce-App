@@ -1,7 +1,7 @@
 package com.hartmann.core.auth
 
-import com.hartmann.core.auth.dto.CurrentUserResponse
-import com.hartmann.core.auth.dto.fromCurrentUserResponse
+import com.hartmann.core.auth.dto.UserInfoResponse
+import com.hartmann.core.auth.dto.fromUserInfoResponse
 import com.hartmann.core.auth.model.CurrentUser
 import com.hartmann.core.network.bodyOrThrow
 import io.ktor.client.HttpClient
@@ -10,12 +10,12 @@ import io.ktor.http.HttpStatusCode
 
 class KtorSessionApi private constructor(private val client: HttpClient) : SessionApi {
     override suspend fun getCurrentUser(): CurrentUser? {
-        val response = client.get("api/v1/me")
-        // the gateway answers a guest (no session) with 204, not with an error
-        if (response.status == HttpStatusCode.NoContent) {
+        val response = client.get("oauth2/userinfo")
+        // oauth2-proxy answers a guest (no session) with 401: no error for the app, just nobody signed in
+        if (response.status == HttpStatusCode.Unauthorized) {
             return null
         }
-        return fromCurrentUserResponse(response.bodyOrThrow<CurrentUserResponse>())
+        return fromUserInfoResponse(response.bodyOrThrow<UserInfoResponse>())
     }
 
     companion object {

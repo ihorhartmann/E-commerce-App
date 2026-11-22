@@ -110,7 +110,7 @@ class CheckoutViewModel(
 
     /**
      * The attempt to place [lines] for [address]: the last one again if it was for the same order, otherwise a new one
-     * with a key of its own. A failed request may still have placed the order - the gateway gave up waiting, say, while
+     * with a key of its own. A failed request may still have placed the order - Traefik gave up waiting, say, while
      * the order-service went on - so trying again must not place a second one: sent with the same key, it is answered
      * with the order already placed. A changed cart or address is another order, under another key: the services
      * reject a key sent again with a different request.

@@ -57,26 +57,42 @@
   },
   "clients": [
     {
-      "clientId": "gateway",
-      "name": "Spring Cloud Gateway",
+      "clientId": "oauth2-proxy",
+      "name": "The shop's sign-in (oauth2-proxy)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${GATEWAY_CLIENT_SECRET}",
+      "secret": "${OAUTH2_PROXY_CLIENT_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "${GATEWAY_PUBLIC_URL}/login/oauth2/code/keycloak",
-        "${WEB_UI_PUBLIC_URL}/login/oauth2/code/keycloak"
+        "${SHOP_PUBLIC_URL}/oauth2/callback"
       ],
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "${GATEWAY_PUBLIC_URL}/##${WEB_UI_PUBLIC_URL}/"
-      }
+        "post.logout.redirect.uris": "${SHOP_PUBLIC_URL}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles as roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
     },
     {
       "clientId": "order-service",

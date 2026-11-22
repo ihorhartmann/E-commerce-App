@@ -23,9 +23,6 @@ on:
       shipping-service:
         type: boolean
         default: true
-      gateway-service:
-        type: boolean
-        default: true
       web-ui:
         type: boolean
         default: true
@@ -50,10 +47,6 @@ on:
         default: true
       shipping-service:
         description: shipping-service
-        type: boolean
-        default: true
-      gateway-service:
-        description: gateway-service
         type: boolean
         default: true
       web-ui:

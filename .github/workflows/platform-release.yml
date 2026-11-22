@@ -1,7 +1,7 @@
 name: Create Platform Release and Deploy
 
 # A platform version tag pushed (git tag v1.4.0 && git push origin v1.4.0, or a release drafted on GitHub) releases
-# that commit of main: the compose files and configuration of that commit, and the versions of our services its
+# that commit of main: the manifests and configuration of that commit, and the versions of our services its
 # versions.env names - each built before by its own Create Service Release (No Deployment). Nothing is built here: the
 # images are checked to be in GHCR, a GitHub release lists the versions and the changes since the previous platform
 # release, and Deploy puts them on the server. Deploying an earlier platform tag rolls back both, the configuration and the versions.
