@@ -2,7 +2,7 @@
 # Alertmanager, no email. Each test checks when an alert fires, with which labels Alertmanager routes it and which
 # text the email gets. Kept out of rules/, whose every *.yaml Prometheus loads as rules.
 #
-#   docker run --rm -v "$PWD/docker/prometheus:/p:ro" --entrypoint promtool prom/prometheus:v3.15.1 \
+#   docker run --rm -v "$PWD/config/prometheus:/p:ro" --entrypoint promtool prom/prometheus:v3.15.1 \
 #     test rules /p/tests/alerts_test.yaml
 
 rule_files:

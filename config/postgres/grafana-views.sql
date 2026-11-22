@@ -1,4 +1,4 @@
--- What grafana_reader (docker/postgres/init-grafana-reader.sh) may read: the views of the grafana schema, nothing else.
+-- What grafana_reader (config/postgres/init-grafana-reader.sh) may read: the views of the grafana schema, nothing else.
 -- Run by the grafana-views container on every start, once the order-service's migrations have created the tables; it
 -- can be run again at any time.
 --

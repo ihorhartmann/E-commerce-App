@@ -1,5 +1,5 @@
 # Rendered by the nginx image's envsubst step from the env vars WEB_UI_PORT and STRIPE_PUBLISHABLE_KEY.
-# nginx serves the app's static files and /config.json only. Caddy stands in front of it (docker/caddy/shop.caddy)
+# nginx serves the app's static files and /config.json only. Caddy stands in front of it (config/caddy/shop.caddy)
 # and sends the gateway's paths - /api, /oauth2, /login, /logout - to the gateway itself, on the same origin.
 
 server {

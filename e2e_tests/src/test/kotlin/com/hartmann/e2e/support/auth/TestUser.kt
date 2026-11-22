@@ -2,7 +2,7 @@ package com.hartmann.e2e.support.auth
 
 import com.hartmann.e2e.support.docker.DockerComposeStack
 
-/** The users of docker/keycloak/realm-ecommerce.json. */
+/** The users of config/keycloak/realm-ecommerce.json. */
 enum class TestUser(val username: String) {
     CLIENT1("client1"),
     CLIENT2("client2"),

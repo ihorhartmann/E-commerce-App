@@ -188,8 +188,8 @@ Alertmanager and Grafana. Conventions shared by all the services: [CLAUDE.md](CL
 | Services directly (debugging, e2e tests) | http://localhost:3001 (inventory) ... 3004 (shipping) |
 
 The demo accounts are the same as in production; locally the shop's `admin` signs in with `APP_ADMIN_PASSWORD` from
-`.env` and can create and edit products. Keycloak imports the realms (`docker/keycloak/realm-ecommerce.json`,
-`docker/keycloak/realm-internal.json`) only when they don't exist yet: after changing a realm file, recreate the
+`.env` and can create and edit products. Keycloak imports the realms (`config/keycloak/realm-ecommerce.json`,
+`config/keycloak/realm-internal.json`) only when they don't exist yet: after changing a realm file, recreate the
 database volume with `docker compose down -v`. The passwords and secrets of `.env` reach the containers as Docker
 secrets (files in `/run/secrets`); in production they come from the files in `secrets/`.
 
@@ -233,7 +233,7 @@ Its architecture: [app/web-ui/CLAUDE.md](app/web-ui/CLAUDE.md).
 * Unit tests: `go test ./...` (inventory, shipping), `./gradlew test` (order, gateway), `mvn test` (payment).
 * Web UI ViewModel tests: `./gradlew jsNodeTest` in `app/web-ui`.
 * Go integration tests (Testcontainers): `go test -tags integration ./...`.
-* Alert rules: `promtool test rules` over `docker/prometheus/tests/alerts_test.yaml`.
+* Alert rules: `promtool test rules` over `config/prometheus/tests/alerts_test.yaml`.
 * E2E tests (`e2e_tests`, the whole stack via Testcontainers, real Stripe test mode):
     * stop the local stack first (`docker compose down`) - the tests start their own on the same ports and network;
     * the variables from `.env` must be in the environment, and the Stripe CLI must be installed;

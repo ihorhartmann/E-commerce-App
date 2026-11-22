@@ -13,7 +13,7 @@ a browser client of the Gateway.
 Services communicate with each other through Kafka and HTTP and expose REST APIs for frontend communication.
 
 All services are located in the `app` directory; the Keycloak realms (roles, clients, users) are
-`docker/keycloak/realm-ecommerce.json` (the shop) and `docker/keycloak/realm-internal.json` (the staff's tools).
+`config/keycloak/realm-ecommerce.json` (the shop) and `config/keycloak/realm-internal.json` (the staff's tools).
 
 The **Order Service** acts as the orchestrator for the other services.
 
@@ -23,11 +23,11 @@ The **Order Service** acts as the orchestrator for the other services.
   `INVENTORY_RESERVE`) are in the claim named by `OIDC_ROLES_CLAIM`, the user id is `sub` (a UUID).
 * The Gateway logs browser users in (Authorization Code + PKCE, tokens kept in the server-side session) and relays
   their token; Bearer clients (Postman, e2e tests) send their own. It only checks that a request is authenticated.
-* Two realms, one per kind of user: `ecommerce` (`docker/keycloak/realm-ecommerce.json`) for the shop - its customers,
-  couriers and admin - and `internal` (`docker/keycloak/realm-internal.json`) for the staff's tools - Grafana. Each has
+* Two realms, one per kind of user: `ecommerce` (`config/keycloak/realm-ecommerce.json`) for the shop - its customers,
+  couriers and admin - and `internal` (`config/keycloak/realm-internal.json`) for the staff's tools - Grafana. Each has
   its own users, policies and sessions; a tool for the staff goes into `internal`, never into the shop's realm.
 * Caddy sends the Gateway's paths (`/api`, `/oauth2`, `/login`, `/logout`) to the Gateway and everything else to the
-  Web UI, whose nginx serves static files only (`docker/caddy/shop.caddy`, the same routes locally - plain HTTP - and
+  Web UI, whose nginx serves static files only (`config/caddy/shop.caddy`, the same routes locally - plain HTTP - and
   in production), so the browser sees one origin and the session cookie works without CORS. The Gateway and the UI
   know nothing about each other: the Gateway only builds its redirect URIs from the `X-Forwarded-*` headers Caddy
   sets.
@@ -176,7 +176,7 @@ way. Our own services read a secret from the file named after the variable it re
 `target: DB_PASSWORD`, it is `/run/secrets/DB_PASSWORD`: Go services through `env.GetSecretEnv`, falling back to the
 variable itself outside Docker; Spring services import `/run/secrets` as a `configtree` (each file is a property named
 after it, filling the `${...}` placeholder of that name). An image that reads only
-environment variables gets them from a wrapper that reads the files first (`docker/keycloak/entrypoint.sh`). A new
+environment variables gets them from a wrapper that reads the files first (`config/keycloak/entrypoint.sh`). A new
 secret is declared in both compose files and in `infrastructure/contabo/scripts/generate-env-and-secrets.sh`.
 
 All services must have graceful shutdown, so that on receiving a termination signal the service can close all Kafka,
@@ -235,16 +235,16 @@ database connections and other resources if there are such.
   not injected, so code without a registry (a unit test) records nothing.
 * What describes the system rather than a replica - the outbox backlog, orders by status, stuck orders, saga durations,
   payments and shipments by status - is read from the database by Alloy's postgres exporter
-  (`docker/alloy/postgres-queries.yaml`), never kept as a gauge in each replica. Consumer lag comes from Alloy's Kafka
+  (`config/alloy/postgres-queries.yaml`), never kept as a gauge in each replica. Consumer lag comes from Alloy's Kafka
   exporter.
 * A metric counts, it never lists: which orders are stuck is no label of a series, but a table Grafana reads straight
-  from Postgres, as `grafana_reader` (read-only, `docker/postgres/init-grafana-reader.sh`). That user reads the views of
-  the `grafana` schema only (`docker/postgres/grafana-views.sql`), never a service's tables: Grafana's viewers can send
+  from Postgres, as `grafana_reader` (read-only, `config/postgres/init-grafana-reader.sh`). That user reads the views of
+  the `grafana` schema only (`config/postgres/grafana-views.sql`), never a service's tables: Grafana's viewers can send
   any query, so a view holds just the columns a dashboard needs - no customer, no address.
-* Alerts are Prometheus rules (`docker/prometheus/rules`), on symptoms only, each with a `severity` (`critical` - act
+* Alerts are Prometheus rules (`config/prometheus/rules`), on symptoms only, each with a `severity` (`critical` - act
   now, `warning` - look at it today), a `service`, and `summary`/`description`/`dashboard` annotations; Alertmanager
-  (`docker/alertmanager`) mails them, one template per severity, and a critical alert mutes the warnings of its
-  service. A new alert goes there - not into Grafana - with a unit test in `docker/prometheus/tests/alerts_test.yaml`
+  (`config/alertmanager`) mails them, one template per severity, and a critical alert mutes the warnings of its
+  service. A new alert goes there - not into Grafana - with a unit test in `config/prometheus/tests/alerts_test.yaml`
   (`promtool test rules`: when it fires, its labels and its text); `entrypoint.sh check` checks Alertmanager's
   configuration and routing offline. CI runs both (`unit-alerting`).
 * Every service answers `/health/liveness` (the process is up - no dependency checked) and `/health/readiness` (and
@@ -295,7 +295,7 @@ database connections and other resources if there are such.
   cause has been fixed.
 * What still waits in the DLTs is the lag of the `dlt-redrive` consumer group, which nothing consumes with: its offset
   in each DLT is a bookmark - everything before it has been redriven or discarded. `kafka-init`
-  (`docker/kafka/init-dlt-redrive.sh`) sets it at the start of every DLT that has none yet and never moves an existing
+  (`config/kafka/init-dlt-redrive.sh`) sets it at the start of every DLT that has none yet and never moves an existing
   one; the Grafana dashboards show the lag. After redriving or discarding a message, move the bookmark past it:
   `kafka-consumer-groups.sh --group dlt-redrive --topic <dlt>:<partition> --reset-offsets --to-offset <its offset + 1>
   --execute`. Kafka keeps the bookmarks 30 days (`KAFKA_OFFSETS_RETENTION_MINUTES`), as long as the DLT messages.

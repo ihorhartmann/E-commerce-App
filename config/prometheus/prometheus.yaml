@@ -18,7 +18,7 @@ global:
   evaluation_interval: 15s
 
 # The alerts: Prometheus evaluates them and hands those that fire to Alertmanager, which
-# groups them and sends the emails (docker/alertmanager).
+# groups them and sends the emails (config/alertmanager).
 rule_files:
   - /etc/prometheus/rules/*.yaml
 

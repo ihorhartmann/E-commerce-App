@@ -87,16 +87,16 @@ done
 # A configuration file a container mounts changed: the container is the same, so it is restarted to read it again -
 # Docker doesn't notice, and none of these reloads it by itself.
 declare -A config_of=(
-  [alloy]=docker/alloy/
-  [loki]=docker/loki/
-  [tempo]=docker/tempo/
-  [prometheus]=docker/prometheus/
-  [alertmanager]=docker/alertmanager/
-  [grafana]=docker/grafana/
-  [caddy]=docker/caddy/
-  [keycloak]=docker/keycloak/
+  [alloy]=config/alloy/
+  [loki]=config/loki/
+  [tempo]=config/tempo/
+  [prometheus]=config/prometheus/
+  [alertmanager]=config/alertmanager/
+  [grafana]=config/grafana/
+  [caddy]=config/caddy/
+  [keycloak]=config/keycloak/
 )
-changed="$(git diff --name-only "${previous}" HEAD -- docker/)"
+changed="$(git diff --name-only "${previous}" HEAD -- config/)"
 restart=()
 for service in "${!config_of[@]}"; do
   if grep -q "^${config_of[${service}]}" <<< "${changed}"; then
@@ -110,7 +110,7 @@ if (( ${#restart[@]} > 0 )); then
 fi
 
 # Keycloak imports a realm only once, when it doesn't exist yet: a changed realm file is applied by hand
-if grep -q '^docker/keycloak/realm-.*\.json$' <<< "${changed}"; then
+if grep -q '^config/keycloak/realm-.*\.json$' <<< "${changed}"; then
   echo "::warning::a realm file changed in ${tag} - Keycloak won't import it again by itself: apply the change by hand (infrastructure/contabo/README.md)"
 fi
 

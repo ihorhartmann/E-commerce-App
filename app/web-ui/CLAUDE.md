@@ -16,7 +16,7 @@ business rules of its own beyond checking a form before sending it - the service
 
 * The production build is static files (`build/dist/js/productionExecutable`), served by nginx
   (`nginx/default.conf.template`) - and nothing else. Caddy stands in front of it and sends `/api`, `/oauth2`,
-  `/login` and `/logout` to the Gateway on the same origin (`docker/caddy/shop.caddy`), so the browser sees a single
+  `/login` and `/logout` to the Gateway on the same origin (`config/caddy/shop.caddy`), so the browser sees a single
   origin: the Gateway's session cookie, its CSRF cookie and the OAuth2 redirects all work without CORS. The Gateway
   knows nothing about the UI, nor the UI's nginx about the Gateway.
 * Signing in is a full page navigation to `/oauth2/authorization/keycloak`; signing out is a form POST to `/logout`

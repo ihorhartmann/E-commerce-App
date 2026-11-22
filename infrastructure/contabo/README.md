@@ -27,7 +27,7 @@ be run again after a change.
 
 ## 2. The repository, `.env` and `secrets/`
 
-The configuration files the containers mount (`docker/`, the Keycloak theme) come from a clone of the repository,
+The configuration files the containers mount (`config/`, the Keycloak theme) come from a clone of the repository,
 e.g. in `/opt/ecommerce`. Then, in that folder:
 
 ```bash

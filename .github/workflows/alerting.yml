@@ -4,8 +4,8 @@ on:
   push:
     branches-ignore: [main]
     paths:
-      - "docker/prometheus/**"
-      - "docker/alertmanager/**"
+      - "config/prometheus/**"
+      - "config/alertmanager/**"
 
 jobs:
   unit-tests:
@@ -17,14 +17,14 @@ jobs:
       # labels and which text
       - name: Test the alert rules
         run: >-
-          docker run --rm -v "$PWD/docker/prometheus:/p:ro" --entrypoint promtool prom/prometheus:v3.15.1
+          docker run --rm -v "$PWD/config/prometheus:/p:ro" --entrypoint promtool prom/prometheus:v3.15.1
           test rules /p/tests/alerts_test.yaml
 
       # rendered with made-up values: the syntax, the email templates, and which receiver each severity reaches
       - name: Check Alertmanager's configuration and routing
         run: >-
           printf ci-password > "$RUNNER_TEMP/smtp_password" &&
-          docker run --rm -v "$PWD/docker/alertmanager:/etc/alertmanager:ro"
+          docker run --rm -v "$PWD/config/alertmanager:/etc/alertmanager:ro"
           -v "$RUNNER_TEMP/smtp_password:/run/secrets/alert_smtp_password:ro"
           -e ALERT_SMTP_SMARTHOST=smtp.example.com:587 -e ALERT_SMTP_USERNAME=ci@example.com
           -e ALERT_SMTP_PASSWORD_FILE=/run/secrets/alert_smtp_password -e ALERT_EMAIL_FROM=ci@example.com

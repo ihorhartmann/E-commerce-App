@@ -1,5 +1,5 @@
 # One project name, whichever folder the stack is started from: Alloy collects the logs of this project's containers
-# only (docker/alloy/config.alloy).
+# only (config/alloy/config.alloy).
 name: e-commerce-app
 
 services:
@@ -20,8 +20,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
       # run in the order of their names, once - on a new volume: the schemas first, then the users that read them
-      - ./docker/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
-      - ./docker/postgres/init-grafana-reader.sh:/docker-entrypoint-initdb.d/02-init-grafana-reader.sh:ro
+      - ./config/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
+      - ./config/postgres/init-grafana-reader.sh:/docker-entrypoint-initdb.d/02-init-grafana-reader.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 2s
@@ -71,13 +71,13 @@ services:
       # Grafana, which signs its admin and its observer in through the realm (the grafana client)
       GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:${GRAFANA_PORT}}
     volumes:
-      - ./docker/keycloak/entrypoint.sh:/opt/keycloak/entrypoint.sh:ro
-      - ./docker/keycloak/realm-ecommerce.json:/opt/keycloak/data/import/realm-ecommerce.json:ro
+      - ./config/keycloak/entrypoint.sh:/opt/keycloak/entrypoint.sh:ro
+      - ./config/keycloak/realm-ecommerce.json:/opt/keycloak/data/import/realm-ecommerce.json:ro
       # the internal tools' own realm (Grafana): their staff, kept apart from the shop's customers - sessions too
-      - ./docker/keycloak/realm-internal.json:/opt/keycloak/data/import/realm-internal.json:ro
+      - ./config/keycloak/realm-internal.json:/opt/keycloak/data/import/realm-internal.json:ro
       # the login theme, file by file: its glass.css is the web UI's own, so the sign-in pages match the app
-      - ./docker/keycloak/themes/ecommerce/login/theme.properties:/opt/keycloak/themes/ecommerce/login/theme.properties:ro
-      - ./docker/keycloak/themes/ecommerce/login/resources/css/login.css:/opt/keycloak/themes/ecommerce/login/resources/css/login.css:ro
+      - ./config/keycloak/themes/ecommerce/login/theme.properties:/opt/keycloak/themes/ecommerce/login/theme.properties:ro
+      - ./config/keycloak/themes/ecommerce/login/resources/css/login.css:/opt/keycloak/themes/ecommerce/login/resources/css/login.css:ro
       - ./app/web-ui/src/jsMain/resources/glass.css:/opt/keycloak/themes/ecommerce/login/resources/css/glass.css:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
@@ -134,7 +134,7 @@ services:
     networks:
       - app-network
     volumes:
-      - ./docker/kafka/init-dlt-redrive.sh:/opt/kafka-init/init-dlt-redrive.sh:ro
+      - ./config/kafka/init-dlt-redrive.sh:/opt/kafka-init/init-dlt-redrive.sh:ro
     depends_on:
       kafka:
         condition: service_healthy
@@ -147,7 +147,7 @@ services:
       shipping-service:
         condition: service_healthy
 
-  # One-off: the views grafana_reader may read, and nothing else (docker/postgres/grafana-views.sql) - once the
+  # One-off: the views grafana_reader may read, and nothing else (config/postgres/grafana-views.sql) - once the
   # order-service's migrations have created its tables - then exits. Runs on every start, so a database initialized
   # before the file existed ends up the same.
   grafana-views:
@@ -166,7 +166,7 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - ./docker/postgres/grafana-views.sql:/grafana-views.sql:ro
+      - ./config/postgres/grafana-views.sql:/grafana-views.sql:ro
     depends_on:
       order-service:
         condition: service_healthy
@@ -194,7 +194,7 @@ services:
     networks:
       - app-network
     volumes:
-      - ./docker/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - ./config/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
 
   loki:
@@ -203,7 +203,7 @@ services:
     networks:
       - app-network
     volumes:
-      - ./docker/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - ./config/loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
 
   prometheus:
@@ -222,8 +222,8 @@ services:
     networks:
       - app-network
     volumes:
-      - ./docker/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
-      - ./docker/prometheus/rules:/etc/prometheus/rules:ro
+      - ./config/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./config/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
 
   # entrypoint.sh renders its configuration from the variables below first.
@@ -245,7 +245,7 @@ services:
     secrets:
       - alert_smtp_password
     volumes:
-      - ./docker/alertmanager:/etc/alertmanager:ro
+      - ./config/alertmanager:/etc/alertmanager:ro
       - alertmanager-data:/alertmanager
 
   alloy:
@@ -255,21 +255,21 @@ services:
       - /etc/alloy/config.alloy
       - --storage.path=/var/lib/alloy/data
       - --server.http.listen-addr=0.0.0.0:12345
-    # here, not only in docker-compose.prod.yaml: memory_limiter (docker/alloy/config.alloy) reads its thresholds from it
+    # here, not only in docker-compose.prod.yaml: memory_limiter (config/alloy/config.alloy) reads its thresholds from it
     mem_limit: 512m
     networks:
       - app-network
     ports:
       - "${ALLOY_UI_PORT}:12345"
     environment:
-      # the postgres exporter's connection (docker/alloy/config.alloy)
+      # the postgres exporter's connection (config/alloy/config.alloy)
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_DB: ${POSTGRES_DB}
     secrets:
       - postgres_password
     volumes:
-      - ./docker/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - ./docker/alloy/postgres-queries.yaml:/etc/alloy/postgres-queries.yaml:ro
+      - ./config/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ./config/alloy/postgres-queries.yaml:/etc/alloy/postgres-queries.yaml:ro
       # the containers' logs and metadata, read through the Docker API
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # the Docker host's file systems, cgroups and containers - cAdvisor and the file system exporter
@@ -306,7 +306,7 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       # light or dark as the operating system is, for every user who hasn't picked a theme of their own
       GF_USERS_DEFAULT_THEME: system
-      # the read-only Postgres user of its datasource - see docker/postgres/init-grafana-reader.sh. Grafana's image
+      # the read-only Postgres user of its datasource - see config/postgres/init-grafana-reader.sh. Grafana's image
       # turns a GF_..._FILE variable into GF_... with the file's content; GF_DATASOURCE_POSTGRES_PASSWORD is no
       # setting of Grafana's, only what provisioning/datasources/datasources.yaml reads
       GF_DATASOURCE_POSTGRES_PASSWORD__FILE: /run/secrets/grafana_db_password
@@ -314,9 +314,9 @@ services:
     secrets:
       - grafana_db_password
     volumes:
-      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       # the dashboards themselves, as JSON - see provisioning/dashboards/dashboards.yaml
-      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     depends_on:
       - tempo
@@ -588,7 +588,7 @@ services:
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
 
   # The shop's one entry point, as in production: the gateway's paths to the gateway, the rest to the web UI
-  # (docker/caddy/shop.caddy), on one origin. Plain HTTP here (Caddyfile.local); docker-compose.prod.yaml adds HTTPS,
+  # (config/caddy/shop.caddy), on one origin. Plain HTTP here (Caddyfile.local); docker-compose.prod.yaml adds HTTPS,
   # Keycloak's and Grafana's hosts.
   caddy:
     image: caddy:2.11.9-alpine
@@ -602,8 +602,8 @@ services:
       WEB_UI_PORT: ${WEB_UI_PORT}
       GATEWAY_PORT: ${GATEWAY_PORT}
     volumes:
-      - ./docker/caddy/Caddyfile.local:/etc/caddy/Caddyfile:ro
-      - ./docker/caddy/shop.caddy:/etc/caddy/shop.caddy:ro
+      - ./config/caddy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - ./config/caddy/shop.caddy:/etc/caddy/shop.caddy:ro
     depends_on:
       gateway-service:
         condition: service_healthy
@@ -631,7 +631,7 @@ volumes:
 secrets:
   postgres_password:
     environment: POSTGRES_PASSWORD
-  # grafana_reader, the read-only Postgres user of Grafana's datasource - see docker/postgres/init-grafana-reader.sh
+  # grafana_reader, the read-only Postgres user of Grafana's datasource - see config/postgres/init-grafana-reader.sh
   grafana_db_password:
     environment: GRAFANA_DB_PASSWORD
   # Keycloak's own admin, in the master realm
@@ -647,7 +647,7 @@ secrets:
   # Grafana's client in the internal realm (its sign-in through Keycloak, production only)
   grafana_client_secret:
     environment: GRAFANA_CLIENT_SECRET
-  # the admin of the internal realm (docker/keycloak/realm-internal.json): Grafana's admin
+  # the admin of the internal realm (config/keycloak/realm-internal.json): Grafana's admin
   internal_admin_password:
     environment: INTERNAL_ADMIN_PASSWORD
   stripe_secret_key:
