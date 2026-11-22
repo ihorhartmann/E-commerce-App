@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Prepares a fresh Ubuntu 24.04 server for the docker compose stack. The server is ordered by hand (Contabo), with
-# the SSH key already in root's authorized_keys - the script turns password logins off. Run it as root, over SSH:
+# Prepares a fresh Ubuntu 24.04 server for the stack: k3s - a one-node Kubernetes - with cert-manager. The server is
+# ordered by hand (Contabo), with the SSH key already in root's authorized_keys - the script turns password logins
+# off. Run it as root, over SSH:
 #
 #   ssh root@<server> 'bash -s' < infrastructure/contabo/scripts/install.sh
 #
@@ -11,10 +12,10 @@
 set -euo pipefail
 trap 'echo "install.sh failed at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
-# Docker's packages for Ubuntu 24.04 (noble): another Ubuntu release needs its own versions.
-readonly DOCKER_VERSION='5:29.9.3-1~ubuntu.24.04~noble'
-readonly CONTAINERD_VERSION='2.4.2-3~ubuntu.24.04~noble'
-readonly COMPOSE_PLUGIN_VERSION='5.7.1-1~ubuntu.24.04~noble'
+# k3s (its own containerd, Traefik as the Ingress, local-path volumes) and cert-manager (Let's Encrypt's certificates),
+# each at a pinned version: a new one is a change of this file.
+readonly K3S_VERSION='v1.37.2+k3s1'
+readonly CERT_MANAGER_VERSION='v1.21.3'
 
 readonly SWAP_FILE=/swapfile
 readonly SWAP_SIZE=4G
@@ -30,7 +31,8 @@ apt_get() {
 }
 
 echo '--- swap'
-# six JVMs start at once: swap turns a memory spike into a slow start instead of an OOM kill
+# five JVMs (the services, Keycloak, Kafka) start at once: swap turns a memory spike into a slow start instead of an
+# OOM kill
 if [[ ! -f "${SWAP_FILE}" ]]; then
   fallocate -l "${SWAP_SIZE}" "${SWAP_FILE}"
   chmod 600 "${SWAP_FILE}"
@@ -56,9 +58,10 @@ sshd -t
 systemctl try-reload-or-restart ssh
 
 echo '--- firewall'
-# Everything but SSH and the web is closed. This covers what listens on the host itself: a port Docker publishes
-# goes around ufw, so the compose file publishes only 80 and 443 to the world and binds every other port to
-# 127.0.0.1 - those are reached through an SSH tunnel (`ssh -L`).
+# Everything but SSH and the web is closed - Kubernetes' API (6443) included: kubectl runs on the server itself, as
+# root. Traefik takes 80 and 443 (k3s's service load balancer binds them on the host); every other Service is reached
+# from inside the cluster only, or through `kubectl port-forward` over SSH. The pods' and the Services' networks are let
+# through: a pod reaching the API server or another node's address comes in on the host's firewall too.
 apt_get update
 apt_get install --yes ufw
 ufw default deny incoming
@@ -66,45 +69,46 @@ ufw default allow outgoing
 ufw allow 22/tcp comment 'SSH'
 ufw allow 80/tcp comment 'HTTP: the certificate challenge and the redirect to HTTPS'
 ufw allow 443/tcp comment 'HTTPS'
-ufw allow 443/udp comment 'HTTP/3'
+ufw allow from 10.42.0.0/16 comment 'k3s: the pods'
+ufw allow from 10.43.0.0/16 comment 'k3s: the Services'
 ufw --force enable
 
-echo '--- docker'
-# git: the server runs a clone of the repository, switched to the deployed tag (scripts/ecommerce-deploy)
-apt_get install --yes ca-certificates curl git
+echo '--- k3s'
+# git: the server runs a clone of the repository, switched to the deployed tag (scripts/ecommerce-deploy); gettext-base:
+# envsubst, for the site's values in the manifests (infrastructure/kubernetes/scripts/render-manifests.sh)
+apt_get install --yes ca-certificates curl git gettext-base
 
-install -m 0755 -d /etc/apt/keyrings
-curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg --output /etc/apt/keyrings/docker.asc
-chmod a+r /etc/apt/keyrings/docker.asc
+# Before the first start: the kubeconfig root's alone; the Secrets encrypted in k3s's datastore on the disk (AES, with
+# a key k3s generates itself - through the API they read as before, to whom may read them); no metrics server (nothing
+# uses it); the containers' logs rotated by the kubelet - 10 MB, 3 files each - so they can't fill the disk.
+install -m 0755 -d /etc/rancher/k3s
+cat > /etc/rancher/k3s/config.yaml <<'YAML'
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+disable:
+  - metrics-server
+kubelet-arg:
+  - container-log-max-size=10Mi
+  - container-log-max-files=3
+YAML
 
-# shellcheck source=/dev/null
-ubuntu_codename="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${ubuntu_codename} stable" \
-  > /etc/apt/sources.list.d/docker.list
+# k3s's own installer, at the pinned version: a re-run with the same version changes nothing
+if [[ "$(k3s --version 2> /dev/null | head -n 1)" != *"${K3S_VERSION}"* ]]; then
+  curl --fail --silent --show-error --location https://get.k3s.io \
+    | INSTALL_K3S_VERSION="${K3S_VERSION}" sh -s - server
+fi
+systemctl enable --now k3s
+# root's kubectl (k3s's own) uses the cluster's kubeconfig by itself; the scripts call plain `kubectl`
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+until kubectl get nodes > /dev/null 2>&1; do sleep 2; done
+kubectl wait --for=condition=Ready node --all --timeout=300s
 
-# before the daemon first starts: without a limit the JSON logs of some twenty containers fill the disk
-install -m 0755 -d /etc/docker
-cat > /etc/docker/daemon.json <<'EOF'
-{
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "10m",
-    "max-file": "3"
-  }
-}
-EOF
-
-apt_get update
-apt_get install --yes \
-  "docker-ce=${DOCKER_VERSION}" \
-  "docker-ce-cli=${DOCKER_VERSION}" \
-  "containerd.io=${CONTAINERD_VERSION}" \
-  "docker-compose-plugin=${COMPOSE_PLUGIN_VERSION}"
-
-# the automatic security updates must not replace the pinned versions, nor restart the containers with the daemon
-apt-mark hold docker-ce docker-ce-cli containerd.io docker-compose-plugin
-
-systemctl enable --now docker
+echo '--- cert-manager'
+kubectl apply --server-side --force-conflicts \
+  -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"
+kubectl rollout status --namespace cert-manager --timeout 300s deployment/cert-manager
+kubectl rollout status --namespace cert-manager --timeout 300s deployment/cert-manager-webhook
+kubectl rollout status --namespace cert-manager --timeout 300s deployment/cert-manager-cainjector
 
 echo '--- database backup'
 # every night at 03:15 UTC, a dump of the database into /var/backups/ecommerce/postgres, two weeks of them kept
@@ -117,13 +121,10 @@ EOF
 chmod 644 /etc/cron.d/ecommerce-backup
 
 echo '--- verify'
-docker version
-docker compose version
-# the whole path once: pulling an image, creating and running a container
-docker run --rm hello-world > /dev/null
-docker image rm hello-world > /dev/null
+kubectl version
+kubectl get nodes
+kubectl get pods --namespace cert-manager
 swapon --show
-
 install -m 0755 -d "$(dirname "${MARKER_FILE}")"
 date --utc --iso-8601=seconds > "${MARKER_FILE}"
 echo '--- install.sh finished'
