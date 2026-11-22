@@ -1,5 +1,5 @@
 # Monolithic Tempo (-target=all): every component in one process, blocks on the local volume.
-# Traces arrive from Alloy only - the OTLP receiver is reachable inside the compose network, not from the host.
+# Traces arrive from Alloy only - the OTLP receiver is reachable inside the cluster only.
 stream_over_http_enabled: true
 
 server:

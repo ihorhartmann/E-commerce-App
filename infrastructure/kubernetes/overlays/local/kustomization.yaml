@@ -1,0 +1,34 @@
+# The k3d cluster on a developer's machine and in CI (../../clusters/local/k3d.yaml, scripts/start-k3d-stack.sh): the
+# stack as in production, on plain HTTP - the browsers treat http://localhost as a secure context (Secure cookies,
+# Stripe.js) - with
+#
+# * the images built on this machine (scripts/start-k3d-stack.sh), tagged `dev` and imported into the cluster;
+# * Grafana open to anyone as an admin, no sign-in; Keycloak's clients for the e2e tests and Postman;
+# * the services, Postgres and Keycloak reachable on localhost ports (nodeports.yaml), for the e2e tests.
+#
+# The site's values (the ${SITE_...} placeholders): site.env.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - nodeports.yaml
+
+components:
+  - ../../components/k3s-traefik
+
+images:
+  - name: inventory-service
+    newTag: dev
+  - name: order-service
+    newTag: dev
+  - name: payment-service
+    newTag: dev
+  - name: shipping-service
+    newTag: dev
+  - name: web-ui
+    newTag: dev
+
+patches:
+  - path: grafana-anonymous.yaml
+  - path: keycloak-test-clients.yaml

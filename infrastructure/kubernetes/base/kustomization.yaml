@@ -1,0 +1,33 @@
+# What every cluster runs, the same everywhere: the overlays (../overlays) add only what differs - the images' tags,
+# certificates, the local cluster's shortcuts. Not applied by itself: scripts/render-manifests.sh builds an overlay,
+# puts the site's values into its ${SITE_...} placeholders and hands the result to kubectl.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: ecommerce
+
+resources:
+  - namespaces.yaml
+  # the ConfigMaps of the components' configuration files
+  - ../../../config
+  - infra/postgres.yaml
+  - infra/kafka.yaml
+  - infra/keycloak.yaml
+  - infra/kafka-ui.yaml
+  - infra/routes.yaml
+  - ecommerce/inventory-service.yaml
+  - ecommerce/order-service.yaml
+  - ecommerce/payment-service.yaml
+  - ecommerce/shipping-service.yaml
+  - ecommerce/web-ui.yaml
+  - ecommerce/oauth2-proxy.yaml
+  - ecommerce/routes.yaml
+  - observability/tempo.yaml
+  - observability/loki.yaml
+  - observability/prometheus.yaml
+  - observability/alertmanager.yaml
+  - observability/alloy.yaml
+  - observability/kube-state-metrics.yaml
+  - observability/grafana.yaml

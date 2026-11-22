@@ -1,6 +1,6 @@
 #!/bin/sh
 # Alertmanager reads no environment variables in its configuration, so this renders it: alertmanager.yml and the
-# templates get the values of .env in place of their ${...}, the SMTP password - a Docker secret, at
+# templates get the values of its environment variables in place of their ${...}, the SMTP password - a Kubernetes secret, mounted as a file at
 # ALERT_SMTP_PASSWORD_FILE - goes to a file of its own without the trailing line break an editor leaves
 # (smtp_auth_password_file), and only then Alertmanager starts. A missing variable or an empty secret stops the
 # container.

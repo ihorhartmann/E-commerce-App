@@ -1,0 +1,7 @@
+# k3s's own Traefik - installed with the cluster, the Ingress of every k3s cluster (the server's and k3d's) - with
+# what the stack expects of it. On another cluster (EKS) Traefik is installed by its overlay instead.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - helm-chart-config.yaml

@@ -1,0 +1,16 @@
+# One namespace per kind of workload: the shop's own (our services, the web UI, oauth2-proxy), what they stand on, and
+# what watches them. A pod reaches another namespace's Service as <service>.<namespace>, e.g. postgres.infra.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ecommerce
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infra
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability

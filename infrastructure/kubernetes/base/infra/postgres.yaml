@@ -1,0 +1,104 @@
+# One database for every service, each in its own schema (config/postgres/init-schemas.sql), and Keycloak's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: infra
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: infra
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      # time for a clean shutdown - a checkpoint - rather than crash recovery at the next start
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: ecommerce
+            - name: POSTGRES_DB
+              value: ecommerce
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/postgres_password
+            # grafana_reader's, read by 02-init-grafana-reader.sh
+            - name: GRAFANA_DB_PASSWORD_FILE
+              value: /run/secrets/grafana_db_password
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "ecommerce", "-d", "ecommerce"]
+            periodSeconds: 2
+            timeoutSeconds: 5
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "ecommerce", "-d", "ecommerce"]
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "ecommerce", "-d", "ecommerce"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            # run once, on an empty volume, in the order of their names
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: postgres_password
+                path: postgres_password
+              - key: grafana_db_password
+                path: grafana_db_password
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

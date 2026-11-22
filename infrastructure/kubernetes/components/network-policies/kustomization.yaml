@@ -1,0 +1,11 @@
+# Who may connect to whom. Each namespace refuses every connection to its pods but those allowed here - by the
+# namespace they come from, the one thing a pod can't choose for itself. k3s enforces them (its embedded network
+# policy controller). Outgoing connections aren't restricted.
+#
+# Only the server's overlay takes them: on the local cluster the e2e tests reach the pods through node ports, from
+# outside every namespace. `kubectl port-forward` isn't subject to them.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - network-policies.yaml

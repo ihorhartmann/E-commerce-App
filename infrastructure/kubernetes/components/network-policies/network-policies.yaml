@@ -1,0 +1,79 @@
+# ecommerce: the services call each other (order -> inventory, payment); Traefik (kube-system) routes the shop's
+# requests to them, the web UI and oauth2-proxy; kafka-init (infra) waits for the services' readiness; Alloy
+# (observability) scrapes oauth2-proxy's metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allowed-namespaces
+  namespace: ecommerce
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [ecommerce, kube-system, infra, observability]
+---
+# infra: Postgres, Kafka and Keycloak serve the services, each other, Alloy's exporters and Grafana; Traefik routes
+# Keycloak's public pages.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allowed-namespaces
+  namespace: infra
+spec:
+  # Kafka UI has a policy of its own, below: the allowed connections of all policies selecting a pod add up
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [kafka-ui]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [ecommerce, kube-system, infra, observability]
+---
+# observability: everything sends its telemetry to Alloy; Traefik routes Grafana; the rest talk among themselves.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allowed-namespaces
+  namespace: observability
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [observability, kube-system]
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [ecommerce, infra]
+      ports:
+        - port: 4318
+---
+# Kafka UI has no login of its own: only a port-forward reaches it, never another pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-ui
+  namespace: infra
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-ui
+  policyTypes: [Ingress]
+  ingress: []

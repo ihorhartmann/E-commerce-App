@@ -1,0 +1,115 @@
+# The browser's sign-in, in place of a gateway of our own: Authorization Code + PKCE through Keycloak's realm
+# ecommerce, the tokens kept in its session cookie (encrypted, HttpOnly - never readable by the page), refreshed before
+# they expire. Traefik asks it about every API request that rides on that cookie (forward auth, routes.yaml): it
+# answers 202 with the session's access token as `Authorization: Bearer ...`, which Traefik puts on the request to the
+# service, or 401 when there is no session. The services check the token themselves, as before.
+#
+# Its own endpoints, on the shop's origin: /oauth2/start (sign in), /oauth2/callback (back from Keycloak),
+# /oauth2/sign_out (signs out of Keycloak too - backendLogoutURL), /oauth2/userinfo (who is signed in: 401 for a
+# guest). Its configuration: config/oauth2-proxy/oauth2-proxy.alpha.yaml, the flags below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy
+  namespace: ecommerce
+spec:
+  selector:
+    app.kubernetes.io/name: oauth2-proxy
+  ports:
+    - name: http
+      port: 4180
+    - name: metrics
+      port: 44180
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oauth2-proxy
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --alpha-config=/etc/oauth2-proxy/oauth2-proxy.alpha.yaml
+            # any signed-in user of the realm; the services decide what each may do by the roles in the token
+            - --email-domain=*
+            # behind Traefik: the browser's scheme and host come in X-Forwarded-*, trusted from the pods' network only
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.42.0.0/16
+            - --redirect-url=${SITE_SHOP_URL}/oauth2/callback
+            # /oauth2/start goes straight to Keycloak's sign-in page, without a page of its own in between
+            - --skip-provider-button=true
+            # The session cookie. __Host-: the browser sends it to this exact host only - not set by a subdomain, nor
+            # sent to one. SameSite=Lax: a cross-site request carries no cookie, except a top-level GET navigation, so a
+            # form on another site can't place an order in the customer's name (CSRF); Lax rather than Strict, so that
+            # coming back from Stripe's 3-D Secure page still finds the customer signed in. Secure: HTTPS only - the
+            # browsers count http://localhost as secure too.
+            - --cookie-name=__Host-shop-session
+            - --cookie-secret-file=/run/secrets/oauth2_proxy_cookie_secret
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            # Keycloak's access tokens live 5 minutes: renewed with the refresh token before that
+            - --cookie-refresh=4m
+            - --cookie-expire=12h
+            - --silence-ping-logging=true
+          ports:
+            - name: http
+              containerPort: 4180
+            - name: metrics
+              containerPort: 44180
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/oauth2-proxy
+              readOnly: true
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: oauth2-proxy-config
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: oauth2_proxy_client_secret
+                path: oauth2_proxy_client_secret
+              - key: oauth2_proxy_cookie_secret
+                path: oauth2_proxy_cookie_secret

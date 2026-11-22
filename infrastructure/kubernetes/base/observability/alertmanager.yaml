@@ -1,0 +1,114 @@
+# Alerts: Alertmanager mails the alerts Prometheus fires (config/alertmanager); its volume keeps the silences. Not
+# reachable from outside. entrypoint.sh renders its configuration from the variables below first, then starts it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: observability
+spec:
+  selector:
+    app.kubernetes.io/name: alertmanager
+  ports:
+    - name: http
+      port: 9093
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: alertmanager
+  namespace: observability
+spec:
+  serviceName: alertmanager
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alertmanager
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.34.2
+          command: ["/bin/sh", "/etc/alertmanager/entrypoint.sh"]
+          ports:
+            - name: http
+              containerPort: 9093
+          env:
+            - name: ALERT_SMTP_SMARTHOST
+              value: ${SITE_ALERT_SMTP_SMARTHOST}
+            - name: ALERT_SMTP_USERNAME
+              value: ${SITE_ALERT_SMTP_USERNAME}
+            - name: ALERT_SMTP_PASSWORD_FILE
+              value: /run/secrets/alert_smtp_password
+            - name: ALERT_EMAIL_FROM
+              value: ${SITE_ALERT_EMAIL_FROM}
+            - name: ALERT_EMAIL_TO
+              value: ${SITE_ALERT_EMAIL_TO}
+            # where the emails' links lead
+            - name: GRAFANA_URL
+              value: ${SITE_GRAFANA_URL}
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager
+              readOnly: true
+            - name: data
+              mountPath: /alertmanager
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: alertmanager-config
+            items:
+              - key: alertmanager.yml
+                path: alertmanager.yml
+              - key: entrypoint.sh
+                path: entrypoint.sh
+              - key: email.tmpl
+                path: templates/email.tmpl
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: alert_smtp_password
+                path: alert_smtp_password
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

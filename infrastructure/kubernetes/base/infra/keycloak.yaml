@@ -1,0 +1,180 @@
+# The identity provider of the shop (realm ecommerce) and of the staff's tools (realm internal). Its data is in
+# Postgres, so it keeps nothing of its own: a Deployment. The browser reaches it at ${SITE_AUTH_URL} - only the realms'
+# pages, routes.yaml - and the other pods at keycloak.infra:8080; the admin console only through
+# `kubectl port-forward -n infra svc/keycloak 8090:8080`, on http://localhost:8090 (KC_HOSTNAME_ADMIN).
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: infra
+spec:
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: http
+      port: 8080
+    # /metrics and /health, scraped by Alloy
+    - name: management
+      port: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: infra
+spec:
+  replicas: 1
+  # one Keycloak at a time: two would import the realms into the one database at once
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: ["sh", "-c", "until nc -z -w 2 postgres.infra 5432; do echo waiting for postgres; sleep 2; done"]
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.0
+          # entrypoint.sh reads the secrets Keycloak can only take as environment variables, then runs kc.sh with these
+          # arguments. --import-realm only creates a realm that doesn't exist yet: a changed realm file is applied by
+          # hand (infrastructure/contabo/README.md)
+          command: ["/bin/bash", "/opt/keycloak/entrypoint.sh"]
+          args: ["start", "--import-realm"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://postgres.infra:5432/ecommerce
+            - name: KC_DB_SCHEMA
+              value: keycloak
+            - name: KC_DB_USERNAME
+              value: ecommerce
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: admin
+            # TLS ends at the Ingress, which talks plain HTTP to Keycloak and tells it the browser's scheme and host
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            # the public URL, always the token's issuer (iss) - whoever asked for the token
+            - name: KC_HOSTNAME
+              value: ${SITE_AUTH_URL}
+            # the admin console lives on the port-forward's address, not on the public one
+            - name: KC_HOSTNAME_ADMIN
+              value: http://localhost:8090
+            # lets the other pods use http://keycloak.infra:8080 for back-channel calls (token, jwks)
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            # /metrics on the management port, with counters of user events - failed logins among them
+            - name: KC_METRICS_ENABLED
+              value: "true"
+            - name: KC_EVENT_METRICS_USER_ENABLED
+              value: "true"
+            # the image's default heap is 70% of the limit, which leaves too little next to its ~240 MiB of non-heap
+            - name: JAVA_OPTS_KC_HEAP
+              value: -XX:MaxRAMPercentage=60 -XX:MinRAMPercentage=60 -XX:InitialRAMPercentage=50
+            # the clients for the e2e tests and Postman (the realm's e2e-tests, postman): on in the local cluster only
+            # (overlays/local)
+            - name: KC_TEST_CLIENTS_ENABLED
+              value: "false"
+            # the addresses the browser comes back to after signing in and out, in the realms' clients
+            - name: SHOP_PUBLIC_URL
+              value: ${SITE_SHOP_URL}
+            - name: GRAFANA_PUBLIC_URL
+              value: ${SITE_GRAFANA_URL}
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /opt/keycloak/entrypoint.sh
+              subPath: entrypoint.sh
+              readOnly: true
+            - name: realms
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+            - name: theme
+              mountPath: /opt/keycloak/themes/ecommerce/login
+              readOnly: true
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: keycloak-config
+        - name: realms
+          configMap:
+            name: keycloak-config
+            items:
+              - key: realm-ecommerce.json
+                path: realm-ecommerce.json
+              - key: realm-internal.json
+                path: realm-internal.json
+        # the login theme; its glass.css is the web UI's own, so the sign-in pages match the app
+        - name: theme
+          configMap:
+            name: keycloak-theme
+            items:
+              - key: theme.properties
+                path: theme.properties
+              - key: login.css
+                path: resources/css/login.css
+              - key: glass.css
+                path: resources/css/glass.css
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: postgres_password
+                path: postgres_password
+              - key: keycloak_admin_password
+                path: keycloak_admin_password
+              - key: app_admin_password
+                path: app_admin_password
+              - key: oauth2_proxy_client_secret
+                path: oauth2_proxy_client_secret
+              - key: order_service_client_secret
+                path: order_service_client_secret
+              - key: grafana_client_secret
+                path: grafana_client_secret
+              - key: internal_admin_password
+                path: internal_admin_password

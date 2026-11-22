@@ -1,0 +1,14 @@
+# The realm's clients for the e2e tests (password grant) and Postman: on the local cluster only, never on the internet.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: infra
+spec:
+  template:
+    spec:
+      containers:
+        - name: keycloak
+          env:
+            - name: KC_TEST_CLIENTS_ENABLED
+              value: "true"

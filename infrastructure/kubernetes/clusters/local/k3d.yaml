@@ -1,0 +1,37 @@
+# The local cluster - on a developer's machine and in CI: one k3s node in a Docker container, the same k3s as on the
+# server. scripts/start-k3d-stack.sh creates it from this file. localhost:<port> reaches the cluster:
+#
+#   80                  Traefik: the shop (http://localhost), Keycloak (http://auth.localhost), Grafana
+#                       (http://grafana.localhost)
+#   3001-3004, 5432,    the services, Postgres and Keycloak themselves, for the e2e tests (overlays/local/nodeports.yaml)
+#   8090
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: ecommerce
+servers: 1
+agents: 0
+image: rancher/k3s:v1.37.2-k3s1
+ports:
+  - port: 80:80
+    nodeFilters: [loadbalancer]
+  - port: 3001:30001
+    nodeFilters: [loadbalancer]
+  - port: 3002:30002
+    nodeFilters: [loadbalancer]
+  - port: 3003:30003
+    nodeFilters: [loadbalancer]
+  - port: 3004:30004
+    nodeFilters: [loadbalancer]
+  - port: 5432:30432
+    nodeFilters: [loadbalancer]
+  - port: 8090:30090
+    nodeFilters: [loadbalancer]
+options:
+  k3d:
+    wait: true
+  k3s:
+    extraArgs:
+      # the metrics server, which nothing here uses
+      - arg: --disable=metrics-server
+        nodeFilters: [server:*]

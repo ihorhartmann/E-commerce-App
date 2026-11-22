@@ -7,7 +7,7 @@
 # can run on every start. It runs once the services are up, as they declare their DLTs at startup.
 set -eu
 
-bootstrap="kafka:9092"
+bootstrap="${KAFKA_BOOTSTRAP_SERVER:?KAFKA_BOOTSTRAP_SERVER is not set}"
 group="dlt-redrive"
 bin="/opt/kafka/bin"
 
