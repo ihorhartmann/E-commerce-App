@@ -29,7 +29,7 @@ tests:
           - exp_labels: { severity: critical, service: order-service, job: order-service }
             exp_annotations:
               summary: order-service has sent no metrics for over a minute
-              description: The service is down, restarting, or can't reach Alloy. Check `docker compose ps` and its logs.
+              description: The service is down, restarting, or can't reach Alloy. Check `kubectl get pods -A` and its logs.
               dashboard: /d/ecommerce-infrastructure
 
   # --- HighServerErrorRate ---
@@ -37,9 +37,9 @@ tests:
     interval: 1m
     input_series:
       # 9 requests a minute succeed, 1 fails: 10%
-      - series: 'http_server_request_duration_seconds_count{job="gateway-service", http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{job="order-service", http_response_status_code="200"}'
         values: '0+9x15'
-      - series: 'http_server_request_duration_seconds_count{job="gateway-service", http_response_status_code="503"}'
+      - series: 'http_server_request_duration_seconds_count{job="order-service", http_response_status_code="503"}'
         values: '0+1x15'
     alert_rule_test:
       # true from the first minutes, but pending for the 2 minutes of `for`
@@ -49,17 +49,17 @@ tests:
       - eval_time: 5m
         alertname: HighServerErrorRate
         exp_alerts:
-          - exp_labels: { severity: critical, service: gateway-service, job: gateway-service }
+          - exp_labels: { severity: critical, service: order-service, job: order-service }
             exp_annotations:
-              summary: 10% of gateway-service's requests fail with a 5xx
-              description: Over 5% of the requests of the last 5 minutes. On the gateway it's what the customers see.
-              dashboard: /d/ecommerce-service?var-service=gateway-service
+              summary: 10% of order-service's requests fail with a 5xx
+              description: Over 5% of the requests of the last 5 minutes.
+              dashboard: /d/ecommerce-service?var-service=order-service
 
   - name: a single failed request out of a handful is no alert
     interval: 1m
     input_series:
       # 1 request in 5 minutes failing is 100%, but too few to tell
-      - series: 'http_server_request_duration_seconds_count{job="gateway-service", http_response_status_code="503"}'
+      - series: 'http_server_request_duration_seconds_count{job="order-service", http_response_status_code="503"}'
         values: '0x5 1x10'
     alert_rule_test:
       - eval_time: 12m
@@ -156,13 +156,13 @@ tests:
               dashboard: /d/ecommerce-saga
 
   # --- ContainerRestarted ---
-  - name: a container that started again restarted; kafka-init, which runs once, is no restart
+  - name: a container whose restarts counted up restarted; kafka-init, which runs once, is no restart
     interval: 1m
     input_series:
-      - series: 'container_start_time_seconds{container_label_com_docker_compose_service="order-service"}'
-        values: '100x5 400x5'
-      - series: 'container_start_time_seconds{container_label_com_docker_compose_service="kafka-init"}'
-        values: '100x5 400x5'
+      - series: 'kube_pod_container_status_restarts_total{container="order-service", pod="order-service-0"}'
+        values: '0x5 1x5'
+      - series: 'kube_pod_container_status_restarts_total{container="kafka-init", pod="kafka-init-0"}'
+        values: '0x5 1x5'
     alert_rule_test:
       - eval_time: 4m
         alertname: ContainerRestarted
@@ -173,7 +173,7 @@ tests:
           - exp_labels:
               severity: warning
               service: order-service
-              container_label_com_docker_compose_service: order-service
+              container: order-service
             exp_annotations:
               summary: order-service restarted 1 time(s) in 15 minutes
               description: A crash, an out-of-memory kill or a failed startup - its logs before the restart say which.

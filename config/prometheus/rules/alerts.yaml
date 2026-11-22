@@ -3,7 +3,7 @@
 #
 # Every alert has:
 #   severity    critical - act now; warning - look at it today. Alertmanager picks the email by it.
-#   service     what the alert is about (a compose service, or kafka/postgres); a critical alert of a service mutes
+#   service     what the alert is about (a workload - its container's name - or kafka/postgres); a critical alert of a service mutes
 #               its warnings.
 #   summary     one line with the value; description - what it means and where to look; dashboard - the Grafana
 #               path the email links to.
@@ -21,7 +21,7 @@ groups:
           service: "{{ $labels.job }}"
         annotations:
           summary: "{{ $labels.job }} has sent no metrics for over a minute"
-          description: The service is down, restarting, or can't reach Alloy. Check `docker compose ps` and its logs.
+          description: The service is down, restarting, or can't reach Alloy. Check `kubectl get pods -A` and its logs.
           dashboard: /d/ecommerce-infrastructure
 
       - alert: HighServerErrorRate
@@ -35,19 +35,21 @@ groups:
           service: "{{ $labels.job }}"
         annotations:
           summary: "{{ $value | humanizePercentage }} of {{ $labels.job }}'s requests fail with a 5xx"
-          description: Over 5% of the requests of the last 5 minutes. On the gateway it's what the customers see.
+          description: Over 5% of the requests of the last 5 minutes.
           dashboard: /d/ecommerce-service?var-service={{ $labels.job }}
 
+      # What the customers see: the responses on the shop's origin, timed by Traefik, the Ingress (its routers of the
+      # IngressRoute ecommerce/shop are named ecommerce-shop-<hash>@kubernetescrd).
       - alert: SlowApi
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="gateway-service"}[5m]))) > 2
+        expr: histogram_quantile(0.95, sum by (le) (rate(traefik_router_request_duration_seconds_bucket{router=~"ecommerce-shop-.*"}[5m]))) > 2
         for: 10m
         labels:
           severity: critical
-          service: gateway-service
+          service: traefik
         annotations:
-          summary: "p95 of the gateway's responses is {{ $value | humanizeDuration }}"
-          description: The 95th percentile has been over 2s for 10 minutes - the routes of the service dashboard show which.
-          dashboard: /d/ecommerce-service?var-service=gateway-service
+          summary: "p95 of the shop's responses is {{ $value | humanizeDuration }}"
+          description: The 95th percentile has been over 2s for 10 minutes - the services' routes on the service dashboard show which.
+          dashboard: /d/ecommerce-overview
 
       # The saga stands: a consumer group falls further behind, minute after minute.
       - alert: KafkaLagGrowing
@@ -222,35 +224,37 @@ groups:
 
       - alert: ContainerMemoryHigh
         expr: |
-          max by (container_label_com_docker_compose_service) (
-            container_memory_working_set_bytes{container_label_com_docker_compose_service!=""}
+          max by (container) (
+            container_memory_working_set_bytes{container!=""}
               / (container_spec_memory_limit_bytes > 0)
           ) > 0.9
         for: 10m
         labels:
           severity: warning
-          service: "{{ $labels.container_label_com_docker_compose_service }}"
+          service: "{{ $labels.container }}"
         annotations:
-          summary: "{{ $labels.container_label_com_docker_compose_service }} uses {{ $value | humanizePercentage }} of its memory limit"
+          summary: "{{ $labels.container }} uses {{ $value | humanizePercentage }} of its memory limit"
           description: Over 90% for 10 minutes - the container is killed when it reaches the limit.
           dashboard: /d/ecommerce-infrastructure
 
+      # The kubelet's count of a container's restarts (kube-state-metrics); the one-shot jobs, which may fail and be
+      # started again while what they wait for comes up, are no restart.
       - alert: ContainerRestarted
         expr: |
-          sum by (container_label_com_docker_compose_service) (
-            changes(container_start_time_seconds{container_label_com_docker_compose_service!~"|kafka-init"}[15m])
-          ) > 0
+          round(sum by (container) (
+            increase(kube_pod_container_status_restarts_total{container!~"kafka-init|grafana-views"}[15m])
+          )) > 0
         labels:
           severity: warning
-          service: "{{ $labels.container_label_com_docker_compose_service }}"
+          service: "{{ $labels.container }}"
         annotations:
-          summary: "{{ $labels.container_label_com_docker_compose_service }} restarted {{ $value }} time(s) in 15 minutes"
+          summary: "{{ $labels.container }} restarted {{ $value }} time(s) in 15 minutes"
           description: A crash, an out-of-memory kill or a failed startup - its logs before the restart say which.
           dashboard: /d/ecommerce-infrastructure
 
       # Where the volumes of Postgres, Kafka, Prometheus, Loki and Tempo live.
       - alert: DiskAlmostFull
-        expr: 1 - max by (mountpoint) (node_filesystem_avail_bytes{mountpoint=~"/|/var/lib/docker"} / node_filesystem_size_bytes) > 0.8
+        expr: 1 - max by (mountpoint) (node_filesystem_avail_bytes{mountpoint=~"/|/var/lib/rancher"} / node_filesystem_size_bytes) > 0.8
         for: 10m
         labels:
           severity: warning
@@ -261,15 +265,15 @@ groups:
           dashboard: /d/ecommerce-infrastructure
 
       - alert: AuthFailuresHigh
-        expr: sum(rate(http_server_request_duration_seconds_count{job="gateway-service", http_response_status_code=~"401|403"}[5m])) > 1
+        expr: sum(rate(traefik_router_requests_total{router=~"ecommerce-shop-.*", code=~"401|403"}[5m])) > 1
         for: 5m
         labels:
           severity: warning
-          service: gateway-service
+          service: traefik
         annotations:
-          summary: "{{ $value | humanize }} rejected requests (401/403) per second on the gateway"
+          summary: "{{ $value | humanize }} rejected requests (401/403) per second on the shop's origin"
           description: Expired sessions on a large scale, a misconfigured client, or someone probing the API.
-          dashboard: /d/ecommerce-service?var-service=gateway-service
+          dashboard: /d/ecommerce-overview
 
       - alert: FailedLoginsHigh
         expr: sum(increase(keycloak_user_events_total{event="login", error!=""}[5m])) > 10

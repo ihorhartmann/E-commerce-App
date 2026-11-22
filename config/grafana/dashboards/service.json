@@ -1631,7 +1631,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(container_memory_working_set_bytes{container_label_com_docker_compose_service=\"$service\"})",
+          "expr": "sum(container_memory_working_set_bytes{container=\"$service\"})",
           "instant": false,
           "legendFormat": "container",
           "range": true,
@@ -1704,7 +1704,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service=\"$service\"}[$__rate_interval]))",
+          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"$service\"}[$__rate_interval]))",
           "instant": false,
           "legendFormat": "cores",
           "range": true,

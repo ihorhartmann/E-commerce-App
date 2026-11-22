@@ -64,7 +64,7 @@ datasources:
     type: grafana-postgresql-datasource
     uid: postgres
     access: proxy
-    url: postgres:5432
+    url: postgres.infra:5432
     user: grafana_reader
     editable: false
     jsonData:

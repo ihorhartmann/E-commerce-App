@@ -1,10 +1,12 @@
 // The single place the services send their telemetry to (OTLP), and the one that collects their logs and the
-// infrastructure's metrics. Which backend it all ends up in is decided here only, so moving from this compose stack to
-// Kubernetes or a managed backend changes this file, not the services.
+// infrastructure's metrics. Which backend it all ends up in is decided here only, so moving to another cluster or a
+// managed backend changes this file, not the services. It runs as one pod per node (infrastructure/kubernetes/base/
+// observability/alloy.yaml), in the namespace observability: Tempo, Loki and Prometheus are its neighbours, Postgres,
+// Kafka and Keycloak are in infra.
 
 // ---- Traces and metrics ----
 
-// The services push both over OTLP/HTTP: spans go on to Tempo, metrics to Prometheus.
+// The services push both over OTLP/HTTP, and so does Traefik its spans: spans go on to Tempo, metrics to Prometheus.
 otelcol.receiver.otlp "services" {
   http {
     endpoint = "0.0.0.0:4318"
@@ -18,7 +20,7 @@ otelcol.receiver.otlp "services" {
 
 // Refuses data instead of growing until the container is OOM-killed: above 60% of the container's memory limit
 // (80% minus 20% headroom for spikes) new data is rejected and the senders retry later; at 80% it forces a GC. The
-// limit is read from the container (mem_limit in docker-compose.yaml), so changing it there is enough.
+// limit is read from the container (its resources.limits.memory), so changing it there is enough.
 otelcol.processor.memory_limiter "default" {
   check_interval         = "1s"
   limit_percentage       = 80
@@ -56,41 +58,31 @@ otelcol.exporter.otlphttp "prometheus" {
 
 // ---- Metrics of the infrastructure ----
 
-// What the services can't measure themselves, from exporters built into Alloy - no container of their own - scraped
-// every 15s - the services' export interval - and pushed to Prometheus with remote write
+// What the services can't measure themselves, from exporters built into Alloy and from what the cluster exposes,
+// scraped every 15s - the services' export interval - and pushed to Prometheus with remote write
 // (--web.enable-remote-write-receiver).
 
 // Postgres itself - connections against max_connections, deadlocks, database size - and the custom queries over the
 // services' tables: outbox backlog, orders by status, stuck orders, saga durations, payments, refunds, shipments.
-// The password is a Docker secret; secret-typed here, so Alloy's UI doesn't show it.
+// The password is a Kubernetes secret, mounted as a file; secret-typed here, so Alloy's UI doesn't show it.
 local.file "postgres_password" {
-  filename  = "/run/secrets/postgres_password"
+  filename  = "/etc/alloy-secrets/postgres_password"
   is_secret = true
 }
 
 prometheus.exporter.postgres "postgres" {
-  data_source_names          = [string.format("postgresql://%s:%s@postgres:5432/%s?sslmode=disable", sys.env("POSTGRES_USER"), string.trim_space(convert.nonsensitive(local.file.postgres_password.content)), sys.env("POSTGRES_DB"))]
+  data_source_names          = [string.format("postgresql://%s:%s@postgres.infra:5432/%s?sslmode=disable", sys.env("POSTGRES_USER"), string.trim_space(convert.nonsensitive(local.file.postgres_password.content)), sys.env("POSTGRES_DB"))]
   custom_queries_config_path = "/etc/alloy/postgres-queries.yaml"
 }
 
 // Consumer lag by consumer group, topic and partition - the Go and the Spring consumers alike - plus brokers and
 // under-replicated partitions.
 prometheus.exporter.kafka "kafka" {
-  kafka_uris = ["kafka:9092"]
+  kafka_uris = ["kafka.infra:9092"]
 }
 
-// CPU, memory against the limit, restarts and network of every container. Needs the host's /, /sys, /var/lib/docker
-// and containerd's socket mounted read-only (docker-compose.yaml) - not a privileged Alloy.
-prometheus.exporter.cadvisor "containers" {
-  docker_host      = "unix:///var/run/docker.sock"
-  docker_only      = true
-  storage_duration = "5m"
-  // the compose service as a label, not every label of the container
-  store_container_labels       = false
-  allowlisted_container_labels = ["com.docker.compose.service"]
-}
-
-// Free space of the Docker host's file systems - where the volumes of Postgres, Tempo, Loki and Prometheus live.
+// Free space of the node's file systems - where the volumes of Postgres, Kafka, Tempo, Loki and Prometheus live
+// (k3s's local-path storage, under /var/lib/rancher). The node's / is mounted at /rootfs.
 prometheus.exporter.unix "host" {
   set_collectors = ["filesystem"]
   rootfs_path    = "/rootfs"
@@ -103,12 +95,134 @@ prometheus.scrape "infrastructure" {
   targets = array.concat(
     prometheus.exporter.postgres.postgres.targets,
     prometheus.exporter.kafka.kafka.targets,
-    prometheus.exporter.cadvisor.containers.targets,
     prometheus.exporter.unix.host.targets,
     prometheus.exporter.self.alloy.targets,
     // Keycloak's own metrics on its management port, failed logins among them (KC_EVENT_METRICS_USER_ENABLED)
-    [{"__address__" = "keycloak:9000", "job" = "keycloak"}],
+    [{"__address__" = "keycloak.infra:9000", "job" = "keycloak"}],
+    // oauth2-proxy: the sign-ins and the forward-auth answers
+    [{"__address__" = "oauth2-proxy.ecommerce:44180", "job" = "oauth2-proxy"}],
   )
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+}
+
+// The containers whose CPU, memory and restarts the alerts and dashboards show: those of the stack's own namespaces,
+// and Traefik's. Not the cluster's own (k3s's helm jobs, its load balancer, CoreDNS), and not the init containers
+// `wait-for-dependencies`, which wait for Postgres, Kafka or Keycloak at a pod's start and exit - a container gone
+// isn't one down. The rule of cAdvisor's and kube-state-metrics' series alike, on their labels namespace and container.
+prometheus.relabel "stack_containers" {
+  rule {
+    source_labels = ["namespace", "container"]
+    separator     = ";"
+    regex         = "(ecommerce|infra|observability);.+|kube-system;traefik"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["container"]
+    regex         = "wait-for-dependencies"
+    action        = "drop"
+  }
+
+  forward_to = [prometheus.remote_write.prometheus.receiver]
+}
+
+// The containers' restarts (base/observability/kube-state-metrics.yaml).
+prometheus.scrape "kube_state_metrics" {
+  targets         = [{"__address__" = "kube-state-metrics:8080", "job" = "kube-state-metrics"}]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.relabel.stack_containers.receiver]
+}
+
+// CPU and memory against the limit of every container, from the kubelet's cAdvisor, through the API server's proxy
+// (the RBAC of alloy.yaml). Only the series of a container - not those of a whole pod - and only what the alerts and
+// dashboards use: cAdvisor has hundreds of series per container. The container's name is the label `container`: the
+// name of the workload it belongs to (order-service, kafka, ...).
+discovery.kubernetes "nodes" {
+  role = "node"
+}
+
+discovery.relabel "cadvisor" {
+  targets = discovery.kubernetes.nodes.targets
+
+  rule {
+    target_label = "__address__"
+    replacement  = "kubernetes.default.svc:443"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "__metrics_path__"
+    replacement   = "/api/v1/nodes/${1}/proxy/metrics/cadvisor"
+  }
+}
+
+prometheus.scrape "cadvisor" {
+  targets           = discovery.relabel.cadvisor.output
+  job_name          = "cadvisor"
+  scheme            = "https"
+  bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  scrape_interval   = "15s"
+
+  tls_config {
+    ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+  }
+
+  forward_to = [prometheus.relabel.cadvisor.receiver]
+}
+
+prometheus.relabel "cadvisor" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "container_(cpu_usage_seconds_total|memory_working_set_bytes|spec_memory_limit_bytes|last_seen)"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["container"]
+    regex         = ""
+    action        = "drop"
+  }
+  // the container's id and cgroup path: a new value on every restart, a new series for nothing
+  rule {
+    regex  = "id|name|image"
+    action = "labeldrop"
+  }
+
+  forward_to = [prometheus.relabel.stack_containers.receiver]
+}
+
+// Traefik's own metrics - the requests of each router, their duration and status - from its metrics port.
+discovery.kubernetes "traefik" {
+  role = "pod"
+
+  namespaces {
+    names = ["kube-system"]
+  }
+
+  selectors {
+    role  = "pod"
+    label = "app.kubernetes.io/name=traefik"
+  }
+}
+
+discovery.relabel "traefik" {
+  targets = discovery.kubernetes.traefik.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_port_name"]
+    regex         = "metrics"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "traefik"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "instance"
+  }
+}
+
+prometheus.scrape "traefik" {
+  targets         = discovery.relabel.traefik.output
   scrape_interval = "15s"
   forward_to      = [prometheus.remote_write.prometheus.receiver]
 }
@@ -121,54 +235,64 @@ prometheus.remote_write "prometheus" {
 
 // ---- Logs ----
 
-// The services only write to stdout; the lines are read from Docker, from the containers of this compose project.
-discovery.docker "containers" {
-  host = "unix:///var/run/docker.sock"
+// The services only write to stdout; the lines are read through the API server, from the pods of this node.
+discovery.kubernetes "pods" {
+  role = "pod"
 
-  filter {
-    name   = "label"
-    values = ["com.docker.compose.project=e-commerce-app"]
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("NODE_NAME")
   }
 }
 
-// Every stream is labelled with its compose service - order-service, kafka, ... - as service_name: OpenTelemetry's name
-// for it, which the service's spans carry as service.name, so a span leads to its logs, and the label Grafana's Logs
-// Drilldown groups the logs by.
-discovery.relabel "containers" {
-  targets = []
+// Every stream is labelled with its workload - order-service, kafka, traefik, ... - as service_name: OpenTelemetry's
+// name for it, which the service's spans carry as service.name, so a span leads to its logs, and the label Grafana's
+// Logs Drilldown groups the logs by. The pod's app.kubernetes.io/name, or its container's name when it has none.
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
 
   rule {
-    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    source_labels = ["__meta_kubernetes_pod_container_name"]
     target_label  = "service_name"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    regex         = "(.+)"
+    target_label  = "service_name"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  // the one container of each pod whose lines matter: the init containers only wait
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_init"]
+    regex         = "true"
+    action        = "drop"
   }
 }
 
-loki.source.docker "containers" {
-  host          = "unix:///var/run/docker.sock"
-  targets       = discovery.docker.containers.targets
-  relabel_rules = discovery.relabel.containers.rules
-  forward_to    = [loki.process.personal_data.receiver]
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.personal_data.receiver]
 }
 
 // What reaches Loki can be read by anyone Grafana lets in, so the visitors' personal data and any secret are masked
 // before it is stored. Our own services log ids only (orders, a user's `sub`), never an address, an email or a token;
-// what the containers facing the internet log about the visitors is cut here: their IP addresses - Caddy's
-// remote_ip/client_ip, the X-Forwarded-For nginx appends to its access log, Keycloak's ipAddress - and the username or
-// email Keycloak's events name. A replace stage swaps what its regex captures for `replace`.
+// what the pods facing the internet log about the visitors is cut here: their IP addresses - Traefik's access log
+// (ClientAddr, ClientHost and the X-Forwarded-For it passes on), the X-Forwarded-For nginx appends to its access log,
+// oauth2-proxy's request log, Keycloak's ipAddress - and the username or email Keycloak's events name. A replace stage
+// swaps what its regex captures for `replace`.
 loki.process "personal_data" {
   stage.match {
-    selector = "{service_name=~\"caddy|web-ui|keycloak\"}"
+    selector = "{service_name=~\"traefik|web-ui|oauth2-proxy|keycloak\"}"
 
-    // Caddy's JSON: "remote_ip":"1.2.3.4", "client_ip":..., "remote":"1.2.3.4:5678", and the forwarded-for header
+    // Traefik's JSON access log: "ClientAddr":"1.2.3.4:5678", "ClientHost":"1.2.3.4"
     stage.replace {
-      expression = `"(?:remote_ip|client_ip|remote)":"([^"]*)"`
+      expression = `"(?:ClientAddr|ClientHost)":"([^"]*)"`
       replace    = "-"
     }
-    stage.replace {
-      expression = `"X-Forwarded-For":\[("[^\]]*")\]`
-      replace    = "\"-\""
-    }
-    // nginx's access log ends with the X-Forwarded-For it got from Caddy: the visitor's address
+    // nginx's access log ends with the X-Forwarded-For it got from Traefik: the visitor's address
     stage.replace {
       expression = `"([0-9a-fA-F.:, ]+)"$`
       replace    = "-"
@@ -178,7 +302,7 @@ loki.process "personal_data" {
       expression = `(?:ipAddress|username|email)="([^"]*)"`
       replace    = "-"
     }
-    // whatever IPv4 address is left in these lines - the Docker network's ones are no secret, but can't be told apart
+    // whatever IPv4 address is left in these lines - the cluster's own ones are no secret, but can't be told apart
     stage.replace {
       expression = `\b((?:[0-9]{1,3}\.){3}[0-9]{1,3})\b`
       replace    = "x.x.x.x"
@@ -208,7 +332,7 @@ loki.process "personal_data" {
 
 // The services write a JSON object per line: its level becomes a label - only a handful of values, so it stays cheap
 // to index - and its trace id structured metadata, kept next to the line without a stream of its own. The other
-// containers (Kafka, Postgres, Keycloak, ...) log plain text, passed on as it is.
+// pods (Kafka, Postgres, Keycloak, ...) log plain text, passed on as it is.
 loki.process "services" {
   stage.match {
     selector = "{service_name=~\".+-service\"}"

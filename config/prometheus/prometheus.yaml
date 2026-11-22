@@ -1,6 +1,6 @@
 # Prometheus scrapes nothing itself: the services push their metrics over OTLP through Alloy (/api/v1/otlp), and
 # Alloy's exporters - Postgres, Kafka, containers, Keycloak, Alloy itself - push theirs with remote write
-# (/api/v1/write). Both receivers are switched on by flags in docker-compose.yaml.
+# (/api/v1/write). Both receivers are switched on by flags (infrastructure/kubernetes/base/observability/prometheus.yaml).
 
 otlp:
   # service.name becomes `job` and service.instance.id `instance`, the rest of the resource lands in target_info;

@@ -36,7 +36,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Every container of the compose project seen in the last day: running, or down - red - when cAdvisor hasn't seen it for over a minute. kafka-init is left out: it runs once at startup and exits.",
+      "description": "Every container of the cluster seen in the last day: running, or down - red - when cAdvisor hasn't seen it for over a minute. kafka-init and grafana-views are left out: they run once at a deployment and exit.",
       "fieldConfig": {
         "defaults": {
           "mappings": [
@@ -95,9 +95,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count by (container_label_com_docker_compose_service) (container_last_seen{container_label_com_docker_compose_service!=\"\", container_label_com_docker_compose_service!=\"kafka-init\"} \u003e time() - 60) or max by (container_label_com_docker_compose_service) (max_over_time(container_last_seen{container_label_com_docker_compose_service!=\"\", container_label_com_docker_compose_service!=\"kafka-init\"}[1d])) * 0",
+          "expr": "count by (container) (container_last_seen{container!=\"\", container!~\"kafka-init|grafana-views\"} \u003e time() - 60) or max by (container) (max_over_time(container_last_seen{container!=\"\", container!~\"kafka-init|grafana-views\"}[1d])) * 0",
           "instant": true,
-          "legendFormat": "{{container_label_com_docker_compose_service}}",
+          "legendFormat": "{{container}}",
           "range": false,
           "refId": "A"
         }
@@ -110,7 +110,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "How often each container started in the selected time range - a crash loop shows up here. kafka-init is left out: it runs once at startup.",
+      "description": "How often each container restarted in the selected time range - a crash loop shows up here. kafka-init and grafana-views are left out: they run once at a deployment.",
       "fieldConfig": {
         "defaults": {
           "noValue": "0",
@@ -158,9 +158,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (container_label_com_docker_compose_service) (changes(container_start_time_seconds{container_label_com_docker_compose_service!=\"\", container_label_com_docker_compose_service!=\"kafka-init\"}[$__range])) or max by (container_label_com_docker_compose_service) (max_over_time(container_last_seen{container_label_com_docker_compose_service!=\"\", container_label_com_docker_compose_service!=\"kafka-init\"}[1d])) * 0",
+          "expr": "round(sum by (container) (increase(kube_pod_container_status_restarts_total{container!~\"kafka-init|grafana-views\"}[$__range]))) or max by (container) (max_over_time(container_last_seen{container!=\"\", container!~\"kafka-init|grafana-views\"}[1d])) * 0",
           "instant": true,
-          "legendFormat": "{{container_label_com_docker_compose_service}}",
+          "legendFormat": "{{container}}",
           "range": false,
           "refId": "A"
         }
@@ -173,7 +173,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "CPU cores each compose service uses.",
+      "description": "CPU cores each workload's container uses.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -209,9 +209,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service!=\"\"}[$__rate_interval]))",
+          "expr": "sum by (container) (rate(container_cpu_usage_seconds_total{container!=\"\"}[$__rate_interval]))",
           "instant": false,
-          "legendFormat": "{{container_label_com_docker_compose_service}}",
+          "legendFormat": "{{container}}",
           "range": true,
           "refId": "A"
         }
@@ -260,9 +260,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{container_label_com_docker_compose_service!=\"\"})",
+          "expr": "sum by (container) (container_memory_working_set_bytes{container!=\"\"})",
           "instant": false,
-          "legendFormat": "{{container_label_com_docker_compose_service}}",
+          "legendFormat": "{{container}}",
           "range": true,
           "refId": "A"
         }
@@ -275,7 +275,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Free space of Docker's data root (/var/lib/docker, or / where it is no file system of its own) - where the volumes of Postgres, Tempo, Loki and Prometheus live.",
+      "description": "Free space of the node's file systems (/, or /var/lib/rancher where it is one of its own: k3s's local-path volumes) - where the volumes of Postgres, Kafka, Tempo, Loki and Prometheus live.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -311,7 +311,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "node_filesystem_avail_bytes{mountpoint=~\"/|/var/lib/docker\"} / node_filesystem_size_bytes{mountpoint=~\"/|/var/lib/docker\"}",
+          "expr": "node_filesystem_avail_bytes{mountpoint=~\"/|/var/lib/rancher\"} / node_filesystem_size_bytes{mountpoint=~\"/|/var/lib/rancher\"}",
           "instant": false,
           "legendFormat": "{{mountpoint}}",
           "range": true,
