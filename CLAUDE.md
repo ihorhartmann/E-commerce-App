@@ -7,13 +7,19 @@ The system consists of four business services:
 * Payment
 * Shipping
 
-plus the **Gateway**, the single entry point for clients, **Keycloak** as the identity provider, and the **Web UI**,
-a browser client of the Gateway.
+plus **Keycloak** as the identity provider, the **Web UI**, a browser client of the services, and the shop's one entry
+point: **Traefik**, the cluster's Ingress, with **oauth2-proxy** signing the browser's users in.
 
 Services communicate with each other through Kafka and HTTP and expose REST APIs for frontend communication.
 
 All services are located in the `app` directory; the Keycloak realms (roles, clients, users) are
 `config/keycloak/realm-ecommerce.json` (the shop) and `config/keycloak/realm-internal.json` (the staff's tools).
+
+Everything runs in Kubernetes - k3s on the server, k3d (k3s in Docker) locally and in CI - from the manifests of
+`infrastructure/kubernetes` (Kustomize: `base`, one overlay per cluster - `overlays/local`, `overlays/contabo` -, each
+cluster's own configuration in `clusters/`, `scripts/` to render and apply them); the components' configuration files
+are in `config/`, which the cluster mounts as ConfigMaps (`config/kustomization.yaml`). `infrastructure/contabo` is the
+server itself: its installation, deployment and backups.
 
 The **Order Service** acts as the orchestrator for the other services.
 
@@ -21,16 +27,19 @@ The **Order Service** acts as the orchestrator for the other services.
 
 * Keycloak issues the access tokens (JWT); realm roles (`CLIENT`, `COURIER`, `ADMIN`, plus service roles such as
   `INVENTORY_RESERVE`) are in the claim named by `OIDC_ROLES_CLAIM`, the user id is `sub` (a UUID).
-* The Gateway logs browser users in (Authorization Code + PKCE, tokens kept in the server-side session) and relays
-  their token; Bearer clients (Postman, e2e tests) send their own. It only checks that a request is authenticated.
+* oauth2-proxy signs browser users in (Authorization Code + PKCE, the tokens kept in its encrypted `HttpOnly` session
+  cookie), and Traefik asks it about every API request riding on that cookie (forward auth): it answers with the
+  session's access token, which Traefik puts on the request as `Authorization: Bearer`. Bearer clients (Postman, e2e
+  tests) send their own token, routed as it is. Neither checks more than that a session exists - the services decide.
 * Two realms, one per kind of user: `ecommerce` (`config/keycloak/realm-ecommerce.json`) for the shop - its customers,
   couriers and admin - and `internal` (`config/keycloak/realm-internal.json`) for the staff's tools - Grafana. Each has
   its own users, policies and sessions; a tool for the staff goes into `internal`, never into the shop's realm.
-* Caddy sends the Gateway's paths (`/api`, `/oauth2`, `/login`, `/logout`) to the Gateway and everything else to the
-  Web UI, whose nginx serves static files only (`config/caddy/shop.caddy`, the same routes locally - plain HTTP - and
-  in production), so the browser sees one origin and the session cookie works without CORS. The Gateway and the UI
-  know nothing about each other: the Gateway only builds its redirect URIs from the `X-Forwarded-*` headers Caddy
-  sets.
+* Traefik routes the shop's one origin (`infrastructure/kubernetes/base/ecommerce/routes.yaml`, the same routes
+  locally - plain HTTP - and in production): `/oauth2/*` to oauth2-proxy, the API's paths to the services, everything
+  else to the Web UI, whose nginx serves static files only - so the browser sees one origin and the session cookie
+  works without CORS. A route not listed there isn't reachable from outside (the payments, the reservations).
+* CSRF: the session cookie is `SameSite=Lax` with the `__Host-` prefix, and Traefik routes no cookie request to the
+  API that a browser marks as coming from another site (`Sec-Fetch-Site`); GET never changes anything. No CSRF token.
 * Every service is an OAuth2 resource server: it validates the token itself (JWKS, issuer), checks the caller's role
   per endpoint (anything not listed is denied), and its use cases check resource ownership (another customer's
   resource is reported as not found).
@@ -63,13 +72,7 @@ The **Order Service** acts as the orchestrator for the other services.
 * Language: Go
 * Technologies: GORM, Gin, kafka-go
 
-5. **Gateway**
-
-* Architecture: none (no domain - routing and security configuration only)
-* Language: Kotlin
-* Technologies: Spring Cloud Gateway (WebFlux), Spring Security OAuth2 Client + Resource Server
-
-6. **Web UI**
+5. **Web UI**
 
 * Architecture: MVVM (screen -> ViewModel -> API client), packages by feature - see `app/web-ui/CLAUDE.md`
 * Language: Kotlin/JS
@@ -169,15 +172,19 @@ instead of silently overriding it after a Spring Boot upgrade.
 All services receive the environment variables required to connect to Kafka, database, etc. via env vars. If a variable
 is missing, the service must not start and must log an error.
 
-Secrets (passwords, client secrets, API keys) are the exception: they reach a container as a Docker secret, a file in
-`/run/secrets`, never as an environment variable (which `docker inspect` shows). `docker-compose.yaml` takes their
-values from `.env`, `docker-compose.prod.yaml` from the files in `secrets/` - the containers read the same files either
-way. Our own services read a secret from the file named after the variable it replaces - mounted with
-`target: DB_PASSWORD`, it is `/run/secrets/DB_PASSWORD`: Go services through `env.GetSecretEnv`, falling back to the
-variable itself outside Docker; Spring services import `/run/secrets` as a `configtree` (each file is a property named
-after it, filling the `${...}` placeholder of that name). An image that reads only
-environment variables gets them from a wrapper that reads the files first (`config/keycloak/entrypoint.sh`). A new
-secret is declared in both compose files and in `infrastructure/contabo/scripts/generate-env-and-secrets.sh`.
+Secrets (passwords, client secrets, API keys) are the exception: they reach a container as a file in `/run/secrets` -
+the namespace's Kubernetes Secret `secrets`, mounted - never as an environment variable (which `kubectl describe`
+shows). `infrastructure/kubernetes/scripts/apply-secrets.sh` writes those Secrets, each with the keys its namespace's
+pods mount: on the server from the files in `secrets/`, locally and in CI from `example.env`/`.env`. Our own services
+read a secret from the file named after the variable it replaces - mounted with `path: DB_PASSWORD`, it is
+`/run/secrets/DB_PASSWORD`: Go services through `env.GetSecretEnv`, falling back to the variable itself outside a
+container; Spring services import `/run/secrets` as a `configtree` (each file is a property named after it, filling the
+`${...}` placeholder of that name). An image that reads only environment variables gets them from a wrapper that reads
+the files first (`config/keycloak/entrypoint.sh`). A pod that mounts `/run/secrets` has
+`automountServiceAccountToken: false`: the API server's token goes under `/var/run/secrets`, the same directory. A new
+secret is declared in the volume of the pod that mounts it (its key, in lower case: which namespaces get it follows from
+that), `example.env` (the variable of its name in upper case) and
+`infrastructure/contabo/scripts/generate-env-and-secrets.sh`.
 
 All services must have graceful shutdown, so that on receiving a termination signal the service can close all Kafka,
 database connections and other resources if there are such.
@@ -187,12 +194,13 @@ database connections and other resources if there are such.
 * Every service logs to stdout, one JSON object per line, with the same field names: `@timestamp`, `level`,
   `message`, `traceId`, `spanId`, `correlationId` (the saga's, see below), and - while a Kafka message is handled -
   `messageType`, `messageId`. Spring services get it from `logging.structured.format.console: logstash`, Go services
-  from `telemetry.NewLogHandler`. Alloy reads the lines from Docker and pushes them to Loki, labelled with the compose
-  service, as `service_name` (OpenTelemetry's name, which Grafana's Logs Drilldown groups by), and the level only;
+  from `telemetry.NewLogHandler`. Alloy reads the pods' lines through the API server and pushes them to Loki,
+  labelled with the workload (`app.kubernetes.io/name`), as `service_name` (OpenTelemetry's name, which Grafana's Logs
+  Drilldown groups by), and the level only;
   Loki adds `detected_level` (structured metadata) for the Drilldown's level filter.
 * Every line of a saga's work carries its `correlationId`, so one query finds all of them across the services:
     * work that came with one keeps it - a Kafka message in its header, a call from another of our services in the
-      `X-Correlation-Id` HTTP header (the gateway drops it from a client's request) - and passes it on: in the headers
+      `X-Correlation-Id` HTTP header (Traefik drops it from a client's request) - and passes it on: in the headers
       of the messages it writes to the outbox, and in `X-Correlation-Id` of its own calls to our services;
     * work that starts a chain - a client's request, a Stripe webhook, a courier's request, a scheduler - derives it
       from what it handles, as soon as it knows it: `CorrelationTagger.tag` in Spring (the span and the MDC),
@@ -217,8 +225,8 @@ database connections and other resources if there are such.
   `sending ...`). A Kafka message that fails is logged the same way in every service: each failed attempt as a WARN -
   `kafka message rejected` for a permanent failure, `kafka message handling failed` for a transient one (retried) -
   and, once it gives up, a single ERROR `kafka message dead-lettered`; one ERROR is one message to redrive. Every
-  service logs INFO and up by default; `LOG_LEVEL` in `.env` sets it for all of them (in
-  docker-compose it becomes `LOG_LEVEL` for the Go services and `LOGGING_LEVEL_COM_HARTMANN` for the Spring ones).
+  service logs INFO and up by default; `LOG_LEVEL` in `.env` sets it for all of them (`SITE_LOG_LEVEL`; in
+  the manifests it becomes `LOG_LEVEL` for the Go services and `LOGGING_LEVEL_COM_HARTMANN` for the Spring ones).
 
 # Metrics and health
 
@@ -251,8 +259,9 @@ database connections and other resources if there are such.
   `/health`): the startup has finished, the shutdown hasn't begun, and the database answers - Kafka and the other
   services are no part of it. Spring gets them from Actuator (`probes.enabled`, readiness group `readinessState,db`), Go
   from its `HealthController`, set ready at the end of `main.go`'s startup and not ready as the first step of the
-  shutdown. Health requests need no token and are neither traced, nor logged, nor counted. docker-compose waits for
-  readiness (`service_healthy`).
+  shutdown. Health requests need no token and are neither traced, nor logged, nor counted. Kubernetes probes
+  them: liveness and readiness (a startup probe holds both off until the first liveness answer), and a pod is a
+  Service's endpoint only while ready; a pod that needs another one to start waits for it in an init container.
 
 # Kafka topics, retries and dead-lettering
 

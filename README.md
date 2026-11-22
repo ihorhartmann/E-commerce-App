@@ -1,10 +1,10 @@
 # E-commerce-App
 
 An online shop built as a set of microservices: four business services in Go, Kotlin and Java coordinate every order
-through a **saga** over Kafka and HTTP, behind one gateway, with Keycloak for sign-in, Stripe (test mode) for payments
-and a full observability stack (logs, traces, metrics, alerts) in Grafana. It runs in production on a single VPS
-with Docker Compose, deployed by GitHub Actions from version tags; the plan is to move it to Kubernetes, and then to
-AWS EKS.
+through a **saga** over Kafka and HTTP, behind the Kubernetes Ingress (Traefik, with oauth2-proxy signing the browser
+in), with Keycloak for sign-in, Stripe (test mode) for payments and a full observability stack (logs, traces, metrics,
+alerts) in Grafana. It runs in production in Kubernetes - k3s on a single VPS - deployed by GitHub Actions from version
+tags, from manifests written to move to AWS EKS by adding configuration only.
 
 <p>
   <a href="https://ihorhartmann.com"><img alt="Open the shop - ihorhartmann.com" width="300" src="docs/images/button-shop.svg"></a>
@@ -90,16 +90,16 @@ the compensations and the Kafka topics.
 
 ```mermaid
 flowchart LR
-    browser([Browser]) --> caddy[Caddy<br/>HTTPS]
-    stripe([Stripe]) -. webhook .-> caddy
-    caddy -- "/api, /oauth2,<br/>/login, /logout" --> gateway[Gateway]
-    caddy -- everything else --> webui[Web UI<br/>nginx, static files]
-    caddy -- sign-in pages --> keycloak[Keycloak]
-    caddy --> grafana[Grafana]
-    gateway --> order[Order<br/>orchestrator]
-    gateway --> inventory[Inventory]
-    gateway --> shipping[Shipping]
-    gateway -- Stripe webhook --> payment[Payment]
+    browser([Browser]) --> traefik[Traefik<br/>Ingress, HTTPS]
+    stripe([Stripe]) -. webhook .-> traefik
+    traefik -- "/oauth2, and every<br/>cookie request (forward auth)" --> proxy[oauth2-proxy]
+    traefik -- everything else --> webui[Web UI<br/>nginx, static files]
+    traefik -- sign-in pages --> keycloak[Keycloak]
+    traefik --> grafana[Grafana]
+    traefik --> order[Order<br/>orchestrator]
+    traefik --> inventory[Inventory]
+    traefik --> shipping[Shipping]
+    traefik -- Stripe webhook --> payment[Payment]
     order -- HTTP --> inventory
     order -- HTTP --> payment
     order <-- Kafka --> inventory
@@ -108,8 +108,8 @@ flowchart LR
     payment --> stripe
 ```
 
-Every service validates tokens with Keycloak's keys, the gateway and Grafana sign users in through it, and the
-order-service gets its own token from it - directly inside the Docker network, not through Caddy.
+Every service validates tokens with Keycloak's keys, oauth2-proxy and Grafana sign users in through it, and the
+order-service gets its own token from it - directly inside the cluster, not through the Ingress.
 
 The **Order service** orchestrates the saga: it reserves stock and starts the payment over HTTP (the customer has to
 wait for both anyway), and drives everything after that - shipment, delivery, cancellation, refund - with Kafka
@@ -128,11 +128,11 @@ commands and events. Every service owns its schema in one Postgres; none reads a
 | Order | Kotlin | Clean | Spring Boot, Hibernate, Resilience4j |
 | Payment | Java | Hexagonal | Spring Boot, jOOQ, Stripe |
 | Shipping | Go | Hexagonal | Gin, GORM, kafka-go |
-| Gateway | Kotlin | - (routing and security only) | Spring Cloud Gateway, Spring Security OAuth2 |
 | Web UI | Kotlin/JS | MVVM | Compose HTML, Ktor Client, Stripe.js, nginx |
 
-Infrastructure: Postgres, Kafka (KRaft), Keycloak, and for observability Alloy, Loki, Tempo, Prometheus,
-Alertmanager and Grafana. Conventions shared by all the services: [CLAUDE.md](CLAUDE.md).
+Infrastructure: Kubernetes (k3s, Kustomize - `infrastructure/kubernetes`), Traefik and oauth2-proxy at the entry,
+Postgres, Kafka (KRaft), Keycloak, and for observability Alloy, Loki, Tempo, Prometheus, Alertmanager and Grafana.
+Conventions shared by all the services: [CLAUDE.md](CLAUDE.md).
 
 ### Notable design decisions
 
@@ -148,57 +148,74 @@ Alertmanager and Grafana. Conventions shared by all the services: [CLAUDE.md](CL
 * **Retries are safe.** Placing an order carries an `Idempotency-Key`, so a double click or a retry after a timeout
   returns the same order instead of a second one; the services' calls to each other and to Stripe carry keys too, so a
   retry never reserves stock or charges a card twice.
-* **Security.** The gateway signs browser users in (Authorization Code + PKCE) and keeps their tokens server-side;
-  the browser holds only an `HttpOnly` session cookie. Every service validates the JWT itself and checks roles per
-  endpoint and ownership per resource; service-to-service calls use their own client-credentials tokens. Secrets
-  reach the containers as Docker secrets, never as environment variables.
+* **Security.** oauth2-proxy signs browser users in (Authorization Code + PKCE) and keeps their tokens in an
+  encrypted `HttpOnly`, `SameSite=Lax` session cookie the page can't read; the Ingress puts the session's token on
+  every API request and routes no cross-site cookie request to the API. Every service validates the JWT itself and
+  checks roles per endpoint and ownership per resource; service-to-service calls use their own client-credentials
+  tokens. Secrets reach the containers as mounted files, never as environment variables; a pod accepts connections
+  only from the namespaces that have business with it.
 * **Observability.** JSON logs with the same fields in every service, and one `correlationId` per saga that follows
   it through HTTP and Kafka; distributed traces across HTTP and Kafka; the same metric names everywhere; alerts on
   symptoms only, unit-tested with `promtool`, mailed by Alertmanager. Personal data is masked before Loki stores it.
 * **Delivery.** Every service is versioned and released on its own (`order-service/v1.3.0`); a platform release
   (`v1.4.0`) pins the version of each, and deploying it - or rolling back to an earlier one - is one workflow run.
   A pull request into `main` must pass the whole suite: unit, integration (Testcontainers) and end-to-end tests
-  against the full stack with real Stripe test mode.
+  against the full stack in a Kubernetes cluster of its own (k3d) with real Stripe test mode.
 
 ## Running locally
 
+The whole stack runs in a local Kubernetes cluster: [k3d](https://k3d.io) - k3s, the server's Kubernetes, in Docker -
+from the same manifests as production (`infrastructure/kubernetes/overlays/local`). Needs Docker (Docker Desktop with
+at least 11 GB for its VM: on Windows `memory=11GB` under `[wsl2]` in `%UserProfile%\.wslconfig`), k3d and kubectl;
+on Windows the scripts run in Git Bash.
+
 1. Copy `example.env` to `.env` and put your Stripe test-mode keys into `STRIPE_SECRET_KEY` and
-   `STRIPE_PUBLISHABLE_KEY`.
-2. Forward Stripe's webhooks to the shop - through Caddy, the way they arrive in production - and put the `whsec_...`
-   secret it prints into `STRIPE_WEBHOOK_SECRET`. Keep it running: an order moves on only once Stripe's webhook
-   reaches the payment-service.
+   `STRIPE_PUBLISHABLE_KEY` - `.env`'s values win over `example.env`'s.
+2. Forward Stripe's webhooks to the shop - through the Ingress, the way they arrive in production - with the secret key
+   of `.env` (not the one the Stripe CLI is signed in with: each key's webhooks are signed with a secret of their own).
+   Keep it running while you place orders by hand: an order moves on only once Stripe's webhook reaches the
+   payment-service.
 
    ```bash
-   stripe listen --all-snapshot --forward-to localhost:3000/api/v1/webhooks/stripe
+   stripe listen --all-snapshot --api-key "$(grep '^STRIPE_SECRET_KEY=' .env | cut -d= -f2)" --forward-to http://localhost/api/v1/webhooks/stripe
    ```
 
-3. Start everything:
+   The payment-service checks the webhooks against the secret `stripe listen` signs them with. Stripe changes it now
+   and then, so `start-k3d-stack.sh` and the e2e tests ask the Stripe CLI for it at every run, and `start-k3d-stack.sh`
+   restarts the payment-service when it changed; `.env`'s `STRIPE_WEBHOOK_SECRET` is used only without the Stripe CLI.
+   When the payment-service answers the webhooks with `400 PAYMENT.INVALID_WEBHOOK_SIGNATURE`, run
+   `infrastructure/kubernetes/scripts/start-k3d-stack.sh --no-build` again.
+
+3. Start everything - the cluster, our images built and imported into it, the manifests applied, and a wait until
+   everything runs; run it again after a change (`start-k3d-stack.sh order-service` rebuilds that one only, `--no-build`
+   none):
 
    ```bash
-   docker compose up -d --build
+   infrastructure/kubernetes/scripts/start-k3d-stack.sh
    ```
 
 | What | URL |
 |---|---|
-| The shop - Caddy: the web UI, and the gateway's paths on the same origin | http://localhost:3000 |
-| Gateway directly (Bearer clients: curl, Postman) | http://localhost:8080 |
-| Grafana (anonymous admin locally) | http://localhost:8089 |
-| Keycloak admin console (`KEYCLOAK_ADMIN_USER` / `KEYCLOAK_ADMIN_PASSWORD`) | http://localhost:8090/admin |
-| Kafka UI | http://localhost:9098 |
+| The shop: the web UI, the API and oauth2-proxy on one origin | http://localhost |
+| Keycloak's sign-in pages | http://auth.localhost |
+| Keycloak admin console (`admin` / `KEYCLOAK_ADMIN_PASSWORD`) | http://localhost:8090/admin |
+| Grafana (anonymous admin locally) | http://grafana.localhost |
+| Kafka UI | `kubectl port-forward -n infra svc/kafka-ui 9098:8080`, then http://localhost:9098 |
 | Services directly (debugging, e2e tests) | http://localhost:3001 (inventory) ... 3004 (shipping) |
 
-The demo accounts are the same as in production; locally the shop's `admin` signs in with `APP_ADMIN_PASSWORD` from
-`.env` and can create and edit products. Keycloak imports the realms (`config/keycloak/realm-ecommerce.json`,
-`config/keycloak/realm-internal.json`) only when they don't exist yet: after changing a realm file, recreate the
-database volume with `docker compose down -v`. The passwords and secrets of `.env` reach the containers as Docker
-secrets (files in `/run/secrets`); in production they come from the files in `secrets/`.
+The demo accounts are the same as in production; locally the shop's `admin` signs in with `APP_ADMIN_PASSWORD` and
+can create and edit products. Keycloak imports the realms (`config/keycloak/realm-ecommerce.json`,
+`config/keycloak/realm-internal.json`) only when they don't exist yet, and Postgres keeps the password it was
+initialized with: after changing a realm file or `POSTGRES_PASSWORD`, start anew with
+`infrastructure/kubernetes/scripts/delete-k3d-cluster.sh` (the cluster with its data). `k3d cluster stop ecommerce`
+frees the memory and keeps the data. The local Alertmanager mails nowhere, whatever `.env` says.
 
 ## Development
 
 ### Getting a token
 
-**Browser:** open http://localhost:8080/oauth2/authorization/keycloak and sign in; http://localhost:8080/api/v1/me
-then shows who you are and your roles.
+**Browser:** open http://localhost and sign in; http://localhost/oauth2/userinfo then shows who you are and your
+roles.
 
 **curl** - password grant through the `e2e-tests` client (local only, off in production):
 
@@ -206,7 +223,7 @@ then shows who you are and your roles.
 curl -s -X POST http://localhost:8090/realms/ecommerce/protocol/openid-connect/token -d grant_type=password -d client_id=e2e-tests -d username=client1 -d password=demo
 ```
 
-Send the `access_token` as `Authorization: Bearer <token>`, e.g. to http://localhost:8080/api/v1/orders/1. It lives
+Send the `access_token` as `Authorization: Bearer <token>`, e.g. to http://localhost/api/v1/orders/1. It lives
 5 minutes.
 
 **Service token** - client credentials, as the order-service gets it:
@@ -217,28 +234,26 @@ curl -s -X POST http://localhost:8090/realms/ecommerce/protocol/openid-connect/t
 
 ### Web UI
 
-With the rest of the stack running in Docker, the Gradle dev server serves the UI from the sources and reloads the
-page on every change, and forwards the gateway's paths itself, as Caddy does. Stop the `caddy` container first
-(`docker compose stop caddy`), since both use the same port:
+With the rest of the stack running in the cluster, the Gradle dev server serves the UI from the sources and reloads
+the page on every change, and forwards the API's and oauth2-proxy's paths to the cluster:
 
 ```bash
 cd app/web-ui
-WEB_UI_PORT=3000 GATEWAY_URL=http://localhost:8080 STRIPE_PUBLISHABLE_KEY=pk_test_... ./gradlew jsBrowserDevelopmentRun --continuous
+WEB_UI_PORT=3000 SHOP_URL=http://localhost STRIPE_PUBLISHABLE_KEY=pk_test_... ./gradlew jsBrowserDevelopmentRun --continuous
 ```
 
 Its architecture: [app/web-ui/CLAUDE.md](app/web-ui/CLAUDE.md).
 
 ### Tests
 
-* Unit tests: `go test ./...` (inventory, shipping), `./gradlew test` (order, gateway), `mvn test` (payment).
+* Unit tests: `go test ./...` (inventory, shipping), `./gradlew test` (order), `mvn test` (payment).
 * Web UI ViewModel tests: `./gradlew jsNodeTest` in `app/web-ui`.
 * Go integration tests (Testcontainers): `go test -tags integration ./...`.
 * Alert rules: `promtool test rules` over `config/prometheus/tests/alerts_test.yaml`.
-* E2E tests (`e2e_tests`, the whole stack via Testcontainers, real Stripe test mode):
-    * stop the local stack first (`docker compose down`) - the tests start their own on the same ports and network;
-    * the variables from `.env` must be in the environment, and the Stripe CLI must be installed;
-    * on Windows with Docker Desktop also set `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`;
-    * `./gradlew test` in `e2e_tests`.
+* E2E tests (`e2e_tests`, the whole stack in the local cluster, real Stripe test mode): `./gradlew test` in
+  `e2e_tests` - it brings the cluster up to date first (`e2eUp`, which runs `start-k3d-stack.sh`; `-Pe2e.noBuild` skips
+  building the images, `-Pe2e.skipUp` the whole step), with the values of `example.env` and `.env`. The Stripe CLI must
+  be installed. `./gradlew e2eDown` deletes the cluster.
 
 In CI, every push of a branch runs the unit tests of the services it touches. A pull request into `main` runs the whole
 suite (`full-suite.yml`) once it is ready for review, and again on every push after that; its "Full suite" check must
@@ -246,5 +261,5 @@ pass before the merge.
 
 ### Releases and deployment
 
-Production runs the docker compose stack on one VPS behind Caddy, deployed by GitHub Actions from version tags:
+Production runs the stack in k3s on one VPS behind Traefik, deployed by GitHub Actions from version tags:
 [infrastructure/contabo/README.md](infrastructure/contabo/README.md).
