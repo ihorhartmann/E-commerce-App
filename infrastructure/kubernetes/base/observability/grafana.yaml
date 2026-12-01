@@ -1,8 +1,9 @@
 # On ${SITE_GRAFANA_HOST}, every visitor signed in through Keycloak - no anonymous user, no login form of Grafana's
-# own, no password in an API call - only the grafana client of the internal realm (config/keycloak/realm-internal.json),
-# the staff's, apart from the shop's customers and their sessions. Its role comes from the realm roles in the token's
-# `roles` claim: ADMIN is Grafana's admin, OBSERVER (the published demo account `observer`) a viewer; anyone else is
-# turned away. The local and CI clusters let anyone in as an admin instead (overlays/local).
+# own, no password in an API call - only the grafana client of the internal realm
+# (infrastructure/config/keycloak/realm-internal.json), the staff's, apart from the shop's customers and their sessions.
+# Its role comes from the realm roles in the token's `roles` claim: ADMIN is Grafana's admin, OBSERVER (the published
+# demo account `observer`) a viewer; anyone else is turned away. The local and CI clusters let anyone in as an admin
+# instead (overlays/local).
 apiVersion: v1
 kind: Service
 metadata:
@@ -87,8 +88,9 @@ spec:
             # signing out of Grafana signs out of Keycloak too, back to Grafana's sign-in
             - name: GF_AUTH_SIGNOUT_REDIRECT_URL
               value: ${SITE_AUTH_URL}/realms/internal/protocol/openid-connect/logout?client_id=grafana&post_logout_redirect_uri=${SITE_GRAFANA_URL}/login
-            # a viewer may query in Explore - the logs, traces and metrics hold no personal data (config/alloy/config.alloy,
-            # config/postgres/grafana-views.sql) - but saves nothing, and keeps no copy of a dashboard
+            # a viewer may query in Explore - the logs, traces and metrics hold no personal data
+            # (infrastructure/config/alloy/config.alloy, infrastructure/config/postgres/grafana-views.sql) - but saves
+            # nothing, and keeps no copy of a dashboard
             - name: GF_USERS_VIEWERS_CAN_EDIT
               value: "true"
             - name: GF_SNAPSHOTS_ENABLED
@@ -96,9 +98,10 @@ spec:
             # the admin of Grafana's own, from its first start: no way in any more but through Keycloak
             - name: GF_SECURITY_ADMIN_PASSWORD__FILE
               value: /run/secrets/grafana_admin_password
-            # The read-only Postgres user of its datasource - see config/postgres/init-grafana-reader.sh. Grafana's image
-            # turns a GF_..._FILE variable into GF_... with the file's content; GF_DATASOURCE_POSTGRES_PASSWORD is no
-            # setting of Grafana's, only what provisioning/datasources/datasources.yaml reads
+            # The read-only Postgres user of its datasource - see infrastructure/config/postgres/init-grafana-reader.sh.
+            # Grafana's image turns a GF_..._FILE variable into GF_... with the file's content;
+            # GF_DATASOURCE_POSTGRES_PASSWORD is no setting of Grafana's, only what
+            # provisioning/datasources/datasources.yaml reads
             - name: GF_DATASOURCE_POSTGRES_PASSWORD__FILE
               value: /run/secrets/grafana_db_password
             - name: POSTGRES_DB

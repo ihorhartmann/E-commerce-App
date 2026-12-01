@@ -1,5 +1,6 @@
-# Alerts: Alertmanager mails the alerts Prometheus fires (config/alertmanager); its volume keeps the silences. Not
-# reachable from outside. entrypoint.sh renders its configuration from the variables below first, then starts it.
+# Alerts: Alertmanager mails the alerts Prometheus fires (infrastructure/config/alertmanager); its volume keeps the
+# silences. Not reachable from outside. entrypoint.sh renders its configuration from the variables below first, then
+# starts it.
 apiVersion: v1
 kind: Service
 metadata:

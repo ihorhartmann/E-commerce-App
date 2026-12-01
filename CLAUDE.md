@@ -13,13 +13,15 @@ point: **Traefik**, the cluster's Ingress, with **oauth2-proxy** signing the bro
 Services communicate with each other through Kafka and HTTP and expose REST APIs for frontend communication.
 
 All services are located in the `app` directory; the Keycloak realms (roles, clients, users) are
-`config/keycloak/realm-ecommerce.json` (the shop) and `config/keycloak/realm-internal.json` (the staff's tools).
+`infrastructure/config/keycloak/realm-ecommerce.json` (the shop) and
+`infrastructure/config/keycloak/realm-internal.json` (the staff's tools).
 
 Everything runs in Kubernetes - k3s on the server, k3d (k3s in Docker) locally and in CI - from the manifests of
 `infrastructure/kubernetes` (Kustomize: `base`, one overlay per cluster - `overlays/local`, `overlays/contabo` -, each
 cluster's own configuration in `clusters/`, `scripts/` to render and apply them); the components' configuration files
-are in `config/`, which the cluster mounts as ConfigMaps (`config/kustomization.yaml`). `infrastructure/contabo` is the
-server itself: its installation, deployment and backups.
+are in `infrastructure/config/`, which the cluster mounts as ConfigMaps
+(`infrastructure/kubernetes/base/configmaps/kustomization.yaml`). `infrastructure/contabo` is the server itself: its
+installation, deployment and backups.
 
 The **Order Service** acts as the orchestrator for the other services.
 
@@ -31,9 +33,10 @@ The **Order Service** acts as the orchestrator for the other services.
   cookie), and Traefik asks it about every API request riding on that cookie (forward auth): it answers with the
   session's access token, which Traefik puts on the request as `Authorization: Bearer`. Bearer clients (Postman, e2e
   tests) send their own token, routed as it is. Neither checks more than that a session exists - the services decide.
-* Two realms, one per kind of user: `ecommerce` (`config/keycloak/realm-ecommerce.json`) for the shop - its customers,
-  couriers and admin - and `internal` (`config/keycloak/realm-internal.json`) for the staff's tools - Grafana. Each has
-  its own users, policies and sessions; a tool for the staff goes into `internal`, never into the shop's realm.
+* Two realms, one per kind of user: `ecommerce` (`infrastructure/config/keycloak/realm-ecommerce.json`) for the shop -
+  its customers, couriers and admin - and `internal` (`infrastructure/config/keycloak/realm-internal.json`) for the
+  staff's tools - Grafana. Each has its own users, policies and sessions; a tool for the staff goes into `internal`,
+  never into the shop's realm.
 * Traefik routes the shop's one origin (`infrastructure/kubernetes/base/ecommerce/routes.yaml`, the same routes
   locally - plain HTTP - and in production): `/oauth2/*` to oauth2-proxy, the API's paths to the services, everything
   else to the Web UI, whose nginx serves static files only - so the browser sees one origin and the session cookie
@@ -180,7 +183,7 @@ read a secret from the file named after the variable it replaces - mounted with 
 `/run/secrets/DB_PASSWORD`: Go services through `env.GetSecretEnv`, falling back to the variable itself outside a
 container; Spring services import `/run/secrets` as a `configtree` (each file is a property named after it, filling the
 `${...}` placeholder of that name). An image that reads only environment variables gets them from a wrapper that reads
-the files first (`config/keycloak/entrypoint.sh`). A pod that mounts `/run/secrets` has
+the files first (`infrastructure/config/keycloak/entrypoint.sh`). A pod that mounts `/run/secrets` has
 `automountServiceAccountToken: false`: the API server's token goes under `/var/run/secrets`, the same directory. A new
 secret is declared in the volume of the pod that mounts it (its key, in lower case: which namespaces get it follows from
 that), `example.env` (the variable of its name in upper case) and
@@ -243,18 +246,19 @@ database connections and other resources if there are such.
   not injected, so code without a registry (a unit test) records nothing.
 * What describes the system rather than a replica - the outbox backlog, orders by status, stuck orders, saga durations,
   payments and shipments by status - is read from the database by Alloy's postgres exporter
-  (`config/alloy/postgres-queries.yaml`), never kept as a gauge in each replica. Consumer lag comes from Alloy's Kafka
-  exporter.
+  (`infrastructure/config/alloy/postgres-queries.yaml`), never kept as a gauge in each replica. Consumer lag comes from
+  Alloy's Kafka exporter.
 * A metric counts, it never lists: which orders are stuck is no label of a series, but a table Grafana reads straight
-  from Postgres, as `grafana_reader` (read-only, `config/postgres/init-grafana-reader.sh`). That user reads the views of
-  the `grafana` schema only (`config/postgres/grafana-views.sql`), never a service's tables: Grafana's viewers can send
-  any query, so a view holds just the columns a dashboard needs - no customer, no address.
-* Alerts are Prometheus rules (`config/prometheus/rules`), on symptoms only, each with a `severity` (`critical` - act
-  now, `warning` - look at it today), a `service`, and `summary`/`description`/`dashboard` annotations; Alertmanager
-  (`config/alertmanager`) mails them, one template per severity, and a critical alert mutes the warnings of its
-  service. A new alert goes there - not into Grafana - with a unit test in `config/prometheus/tests/alerts_test.yaml`
-  (`promtool test rules`: when it fires, its labels and its text); `entrypoint.sh check` checks Alertmanager's
-  configuration and routing offline. CI runs both (`unit-alerting`).
+  from Postgres, as `grafana_reader` (read-only, `infrastructure/config/postgres/init-grafana-reader.sh`). That user
+  reads the views of the `grafana` schema only (`infrastructure/config/postgres/grafana-views.sql`), never a service's
+  tables: Grafana's viewers can send any query, so a view holds just the columns a dashboard needs - no customer, no
+  address.
+* Alerts are Prometheus rules (`infrastructure/config/prometheus/rules`), on symptoms only, each with a `severity`
+  (`critical` - act now, `warning` - look at it today), a `service`, and `summary`/`description`/`dashboard`
+  annotations; Alertmanager (`infrastructure/config/alertmanager`) mails them, one template per severity, and a
+  critical alert mutes the warnings of its service. A new alert goes there - not into Grafana - with a unit test in
+  `infrastructure/config/prometheus/tests/alerts_test.yaml` (`promtool test rules`: when it fires, its labels and its
+  text); `entrypoint.sh check` checks Alertmanager's configuration and routing offline. CI runs both (`unit-alerting`).
 * Every service answers `/health/liveness` (the process is up - no dependency checked) and `/health/readiness` (and
   `/health`): the startup has finished, the shutdown hasn't begun, and the database answers - Kafka and the other
   services are no part of it. Spring gets them from Actuator (`probes.enabled`, readiness group `readinessState,db`), Go
@@ -304,10 +308,11 @@ database connections and other resources if there are such.
   cause has been fixed.
 * What still waits in the DLTs is the lag of the `dlt-redrive` consumer group, which nothing consumes with: its offset
   in each DLT is a bookmark - everything before it has been redriven or discarded. `kafka-init`
-  (`config/kafka/init-dlt-redrive.sh`) sets it at the start of every DLT that has none yet and never moves an existing
-  one; the Grafana dashboards show the lag. After redriving or discarding a message, move the bookmark past it:
-  `kafka-consumer-groups.sh --group dlt-redrive --topic <dlt>:<partition> --reset-offsets --to-offset <its offset + 1>
-  --execute`. Kafka keeps the bookmarks 30 days (`KAFKA_OFFSETS_RETENTION_MINUTES`), as long as the DLT messages.
+  (`infrastructure/config/kafka/init-dlt-redrive.sh`) sets it at the start of every DLT that has none yet and never
+  moves an existing one; the Grafana dashboards show the lag. After redriving or discarding a message, move the bookmark
+  past it: `kafka-consumer-groups.sh --group dlt-redrive --topic <dlt>:<partition> --reset-offsets --to-offset <its
+  offset + 1> --execute`. Kafka keeps the bookmarks 30 days (`KAFKA_OFFSETS_RETENTION_MINUTES`), as long as the DLT
+  messages.
 
 # Exceptions, errors, DTOs, and Repository Entities
 

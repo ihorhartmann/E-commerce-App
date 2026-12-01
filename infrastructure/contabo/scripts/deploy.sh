@@ -48,8 +48,8 @@ done < versions.env
 bash infrastructure/kubernetes/scripts/apply-manifests.sh contabo secrets .env versions.env
 
 # Keycloak imports a realm only once, when it doesn't exist yet: a changed realm file is applied by hand
-changed="$(git diff --name-only "${previous}" HEAD -- config/)"
-if grep -q '^config/keycloak/realm-.*\.json$' <<< "${changed}"; then
+changed="$(git diff --name-only "${previous}" HEAD -- infrastructure/config/)"
+if grep -q '^infrastructure/config/keycloak/realm-.*\.json$' <<< "${changed}"; then
   echo "::warning::a realm file changed in ${tag} - Keycloak won't import it again by itself: apply the change by hand (infrastructure/contabo/README.md)"
 fi
 

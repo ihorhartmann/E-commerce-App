@@ -1,4 +1,5 @@
-# One database for every service, each in its own schema (config/postgres/init-schemas.sql), and Keycloak's.
+# One database for every service, each in its own schema (infrastructure/config/postgres/init-schemas.sql), and
+# Keycloak's.
 apiVersion: v1
 kind: Service
 metadata:

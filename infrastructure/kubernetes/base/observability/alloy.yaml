@@ -1,6 +1,6 @@
 # The single place the services send their telemetry to (OTLP, the Service alloy:4318), and the one that collects the
-# pods' logs and the infrastructure's metrics (config/alloy/config.alloy). One pod per node: each reads the logs of its
-# own node's pods and its node's file systems.
+# pods' logs and the infrastructure's metrics (infrastructure/config/alloy/config.alloy). One pod per node: each reads
+# the logs of its own node's pods and its node's file systems.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

@@ -1,5 +1,6 @@
 # The alerts, evaluated by Prometheus every 15s and sent to Alertmanager, which mails
-# them (config/alertmanager). We alert on symptoms - what a customer or the saga notices - not on every metric.
+# them (infrastructure/config/alertmanager). We alert on symptoms - what a customer or the saga notices - not on every
+# metric.
 #
 # Every alert has:
 #   severity    critical - act now; warning - look at it today. Alertmanager picks the email by it.

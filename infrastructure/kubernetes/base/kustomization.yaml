@@ -10,8 +10,8 @@ labels:
 
 resources:
   - namespaces.yaml
-  # the ConfigMaps of the components' configuration files
-  - ../../../config
+  # the ConfigMaps of the components' configuration files (infrastructure/config)
+  - configmaps
   - infra/postgres.yaml
   - infra/kafka.yaml
   - infra/keycloak.yaml

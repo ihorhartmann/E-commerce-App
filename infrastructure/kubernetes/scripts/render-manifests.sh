@@ -12,8 +12,8 @@
 #
 # A placeholder left without a value fails it, rather than giving a pod an empty URL.
 #
-# The kustomization of config/ takes one file from outside its folder (the web UI's glass.css): hence the load
-# restrictor.
+# The ConfigMaps' kustomization (base/configmaps) takes its files from outside its folder - infrastructure/config, and
+# the web UI's glass.css: hence the load restrictor.
 
 set -euo pipefail
 

@@ -48,7 +48,8 @@ datasources:
       # pushed every 15s, by the services and by Alloy's scrapes alike: a rate needs a window of several of those
       timeInterval: 15s
 
-  # the alerts Prometheus fires (config/prometheus/rules), in Grafana's Alerting pages - and their silences
+  # the alerts Prometheus fires (infrastructure/config/prometheus/rules), in Grafana's Alerting pages - and their
+  # silences
   - name: Alertmanager
     type: alertmanager
     uid: alertmanager
@@ -59,7 +60,8 @@ datasources:
       implementation: prometheus
       handleGrafanaManagedAlerts: false
 
-  # read-only (config/postgres/init-grafana-reader.sh): lists what Prometheus only counts, e.g. the stuck orders
+  # read-only (infrastructure/config/postgres/init-grafana-reader.sh): lists what Prometheus only counts, e.g. the stuck
+  # orders
   - name: Postgres
     type: grafana-postgresql-datasource
     uid: postgres

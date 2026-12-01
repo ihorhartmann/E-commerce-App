@@ -1,6 +1,6 @@
-# The views grafana_reader may read, and nothing else (config/postgres/grafana-views.sql) - once the order-service's
-# migrations have created its tables: it waits until the order-service is ready. Runs at every deployment, so a
-# database initialized before the file existed ends up the same.
+# The views grafana_reader may read, and nothing else (infrastructure/config/postgres/grafana-views.sql) - once the
+# order-service's migrations have created its tables: it waits until the order-service is ready. Runs at every
+# deployment, so a database initialized before the file existed ends up the same.
 apiVersion: batch/v1
 kind: Job
 metadata:

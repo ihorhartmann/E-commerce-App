@@ -1,7 +1,7 @@
 # k3s installs Traefik from its Helm chart and merges these values into its own: k3s redeploys Traefik when they change.
 #
 # * The access log, one JSON line per request, on stdout: what the gateway's `received http request` was. Alloy masks
-#   the visitors' addresses in it (config/alloy/config.alloy).
+#   the visitors' addresses in it (infrastructure/config/alloy/config.alloy).
 # * Its metrics per router - requests, durations, status codes - on the metrics port Alloy scrapes, with the same
 #   explicit buckets as the services', so the percentiles compare.
 # * A span for every request, the trace's root, which the services continue (traceparent): sent to Alloy over OTLP.

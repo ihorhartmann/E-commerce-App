@@ -2,8 +2,8 @@
 #
 # Once, at the move to Kubernetes (infrastructure/contabo/README.md, "Moving from Docker Compose"): gives the realm
 # ecommerce of a database that existed before - Keycloak imports a realm file only into an empty one - the client
-# oauth2-proxy of config/keycloak/realm-ecommerce.json, and deletes the gateway's client, which nothing uses any more.
-# Run it on the server, in the repository's folder, once Keycloak runs in the cluster:
+# oauth2-proxy of infrastructure/config/keycloak/realm-ecommerce.json, and deletes the gateway's client, which nothing
+# uses any more. Run it on the server, in the repository's folder, once Keycloak runs in the cluster:
 #
 #   infrastructure/contabo/scripts/keycloak-oauth2-proxy-client.sh
 #
@@ -26,7 +26,8 @@ if [[ "${shop_url}" == "https://" ]]; then
 fi
 
 # the client as the realm file has it, its placeholders filled
-client="$(sed -n '/"clientId": "oauth2-proxy"/,/^    },$/p' "${repository}/config/keycloak/realm-ecommerce.json" \
+realm_file="${repository}/infrastructure/config/keycloak/realm-ecommerce.json"
+client="$(sed -n '/"clientId": "oauth2-proxy"/,/^    },$/p' "${realm_file}" \
   | sed -e '1s/^/{\n/' -e '$s/},$/}/' -e "s|\${SHOP_PUBLIC_URL}|${shop_url}|g")"
 
 kubectl exec --stdin --namespace infra deployment/keycloak -- bash -c '

@@ -1,6 +1,6 @@
--- What grafana_reader (config/postgres/init-grafana-reader.sh) may read: the views of the grafana schema, nothing else.
--- Run by the grafana-views container on every start, once the order-service's migrations have created the tables; it
--- can be run again at any time.
+-- What grafana_reader (infrastructure/config/postgres/init-grafana-reader.sh) may read: the views of the grafana
+-- schema, nothing else. Run by the grafana-views container on every start, once the order-service's migrations have
+-- created the tables; it can be run again at any time.
 --
 -- Grafana's viewers can send any query to its datasources, so each view holds only the columns a dashboard needs: no
 -- customer, no address. A view reads its table with its owner's rights, so grafana_reader needs no right on the

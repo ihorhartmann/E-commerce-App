@@ -30,8 +30,8 @@ cluster's kubeconfig (`/etc/rancher/k3s/k3s.yaml`).
 
 ## 2. The repository, `.env` and `secrets/`
 
-The manifests and the configuration files the cluster mounts (`infrastructure/kubernetes`, `config/`) come from a
-clone of the repository, e.g. in `/opt/ecommerce`. Then, in that folder:
+The manifests and the configuration files the cluster mounts (`infrastructure/kubernetes`, `infrastructure/config/`)
+come from a clone of the repository, e.g. in `/opt/ecommerce`. Then, in that folder:
 
 ```bash
 infrastructure/contabo/scripts/generate-env-and-secrets.sh

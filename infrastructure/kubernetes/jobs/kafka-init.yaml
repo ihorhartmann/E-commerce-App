@@ -1,6 +1,6 @@
 # Gives the dlt-redrive group a bookmark at the start of every DLT that has none, so its lag is the number of
-# dead-lettered messages still waiting for a redrive or a discard (config/kafka/init-dlt-redrive.sh). The services
-# declare their DLTs at startup: it waits until all four are ready.
+# dead-lettered messages still waiting for a redrive or a discard (infrastructure/config/kafka/init-dlt-redrive.sh). The
+# services declare their DLTs at startup: it waits until all four are ready.
 apiVersion: batch/v1
 kind: Job
 metadata:

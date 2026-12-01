@@ -1,5 +1,6 @@
 # oauth2-proxy's configuration (its "alpha" format: the only one that can put the access token into a response
-# header). Generated into the ConfigMap oauth2-proxy-config (config/kustomization.yaml).
+# header). Generated into the ConfigMap oauth2-proxy-config
+# (infrastructure/kubernetes/base/configmaps/kustomization.yaml).
 #
 # Keycloak is reached two ways: the browser on its public URL (${SITE_AUTH_URL}, the tokens' issuer), oauth2-proxy
 # itself inside the cluster - so there is no discovery (the discovery document lists the public URLs only), every
@@ -46,7 +47,8 @@ providers:
       skipDiscovery: true
       jwksURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/certs
       # the user is the token's sub - the id the services know a customer by - and the realm roles come in the
-      # claim `roles` (the client's mapper in config/keycloak/realm-ecommerce.json), for /oauth2/userinfo's `groups`
+      # claim `roles` (the client's mapper in infrastructure/config/keycloak/realm-ecommerce.json), for
+      # /oauth2/userinfo's `groups`
       userIDClaim: sub
       emailClaim: email
       groupsClaim: roles

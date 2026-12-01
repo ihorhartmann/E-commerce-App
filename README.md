@@ -204,9 +204,9 @@ on Windows the scripts run in Git Bash.
 | Services directly (debugging, e2e tests) | http://localhost:3001 (inventory) ... 3004 (shipping) |
 
 The demo accounts are the same as in production; locally the shop's `admin` signs in with `APP_ADMIN_PASSWORD` and
-can create and edit products. Keycloak imports the realms (`config/keycloak/realm-ecommerce.json`,
-`config/keycloak/realm-internal.json`) only when they don't exist yet, and Postgres keeps the password it was
-initialized with: after changing a realm file or `POSTGRES_PASSWORD`, start anew with
+can create and edit products. Keycloak imports the realms (`infrastructure/config/keycloak/realm-ecommerce.json`,
+`infrastructure/config/keycloak/realm-internal.json`) only when they don't exist yet, and Postgres keeps the password it
+was initialized with: after changing a realm file or `POSTGRES_PASSWORD`, start anew with
 `infrastructure/kubernetes/scripts/delete-k3d-cluster.sh` (the cluster with its data). `k3d cluster stop ecommerce`
 frees the memory and keeps the data. The local Alertmanager mails nowhere, whatever `.env` says.
 
@@ -249,7 +249,7 @@ Its architecture: [app/web-ui/CLAUDE.md](app/web-ui/CLAUDE.md).
 * Unit tests: `go test ./...` (inventory, shipping), `./gradlew test` (order), `mvn test` (payment).
 * Web UI ViewModel tests: `./gradlew jsNodeTest` in `app/web-ui`.
 * Go integration tests (Testcontainers): `go test -tags integration ./...`.
-* Alert rules: `promtool test rules` over `config/prometheus/tests/alerts_test.yaml`.
+* Alert rules: `promtool test rules` over `infrastructure/config/prometheus/tests/alerts_test.yaml`.
 * E2E tests (`e2e_tests`, the whole stack in the local cluster, real Stripe test mode): `./gradlew test` in
   `e2e_tests` - it brings the cluster up to date first (`e2eUp`, which runs `start-k3d-stack.sh`; `-Pe2e.noBuild` skips
   building the images, `-Pe2e.skipUp` the whole step), with the values of `example.env` and `.env`. The Stripe CLI must

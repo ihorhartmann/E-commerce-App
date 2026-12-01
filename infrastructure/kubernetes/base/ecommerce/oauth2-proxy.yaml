@@ -6,7 +6,7 @@
 #
 # Its own endpoints, on the shop's origin: /oauth2/start (sign in), /oauth2/callback (back from Keycloak),
 # /oauth2/sign_out (signs out of Keycloak too - backendLogoutURL), /oauth2/userinfo (who is signed in: 401 for a
-# guest). Its configuration: config/oauth2-proxy/oauth2-proxy.alpha.yaml, the flags below.
+# guest). Its configuration: infrastructure/config/oauth2-proxy/oauth2-proxy.alpha.yaml, the flags below.
 apiVersion: v1
 kind: Service
 metadata:

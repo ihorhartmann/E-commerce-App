@@ -1,5 +1,5 @@
 # Metrics: Prometheus keeps what Alloy sends it (OTLP and remote write) and evaluates the alert rules
-# (config/prometheus/rules), on a volume of its own; Grafana reads it. Not reachable from outside.
+# (infrastructure/config/prometheus/rules), on a volume of its own; Grafana reads it. Not reachable from outside.
 apiVersion: v1
 kind: Service
 metadata:
