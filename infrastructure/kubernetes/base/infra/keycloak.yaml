@@ -1,7 +1,8 @@
 # The identity provider of the shop (realm ecommerce) and of the staff's tools (realm internal). Its data is in
 # Postgres, so it keeps nothing of its own: a Deployment. The browser reaches it at ${SITE_AUTH_URL} - only the realms'
 # pages, routes.yaml - and the other pods at keycloak.infra:8080; the admin console only through
-# `kubectl port-forward -n infra svc/keycloak 8090:8080`, on http://localhost:8090 (KC_HOSTNAME_ADMIN).
+# `kubectl port-forward -n infra svc/keycloak 8090:8080`, on http://localhost:8090 (KC_HOSTNAME_ADMIN) - the master
+# realm's frontend URL too, which the Job keycloak-init sets (../../jobs/keycloak-init.yaml).
 apiVersion: v1
 kind: Service
 metadata:

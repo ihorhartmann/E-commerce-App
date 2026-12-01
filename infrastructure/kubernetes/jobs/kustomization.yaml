@@ -2,7 +2,7 @@
 # applies them again, so they run at every deployment. Apart from base: a Job's pod template can't be changed once it
 # exists, so `kubectl apply` would refuse an updated one, and would never run an unchanged one again.
 #
-# Each waits for what it needs itself (its init container), so the order doesn't matter, and both are idempotent.
+# Each waits for what it needs itself (its init container), so the order doesn't matter, and all are idempotent.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -13,3 +13,4 @@ labels:
 resources:
   - kafka-init.yaml
   - grafana-views.yaml
+  - keycloak-init.yaml

@@ -43,6 +43,12 @@ configMapGenerator:
       disableNameSuffixHash: true
     files:
       - ../../../config/postgres/grafana-views.sql
+  - name: keycloak-init
+    namespace: infra
+    options:
+      disableNameSuffixHash: true
+    files:
+      - ../../../config/keycloak/init-master-realm.sh
 
   # --- ecommerce
   - name: oauth2-proxy-config

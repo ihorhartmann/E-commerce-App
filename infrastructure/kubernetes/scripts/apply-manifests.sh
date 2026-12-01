@@ -18,7 +18,7 @@
 set -euo pipefail
 
 readonly namespaces=(infra ecommerce observability)
-readonly job_names=(kafka-init grafana-views)
+readonly job_names=(kafka-init grafana-views keycloak-init)
 # a pod's state that waiting can't change: its image can't be pulled, its container can't even be created
 readonly hopeless='ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError'\
 '|RunContainerError|StartError'

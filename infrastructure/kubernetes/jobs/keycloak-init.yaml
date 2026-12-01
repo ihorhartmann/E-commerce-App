@@ -1,0 +1,49 @@
+# The master realm's frontend URL: Keycloak's admin address, so that its admin console works there
+# (infrastructure/config/keycloak/init-master-realm.sh), once Keycloak answers. Runs at every deployment, so a
+# restored database ends up the same.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-init
+  namespace: infra
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak-init
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+        - name: keycloak-init
+          # two calls of its REST API: no more than curl - it waits for Keycloak itself, retrying
+          image: curlimages/curl:8.17.0
+          command: ["sh", "/opt/keycloak-init/init-master-realm.sh"]
+          env:
+            - name: KEYCLOAK_URL
+              value: http://keycloak.infra:8080
+            # Keycloak's KC_HOSTNAME_ADMIN (base/infra/keycloak.yaml)
+            - name: MASTER_FRONTEND_URL
+              value: http://localhost:8090
+          volumeMounts:
+            - name: script
+              mountPath: /opt/keycloak-init
+              readOnly: true
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: keycloak-init
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: keycloak_admin_password
+                path: keycloak_admin_password

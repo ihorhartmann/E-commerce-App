@@ -107,10 +107,9 @@ then `infrastructure/kubernetes/scripts/apply-manifests.sh contabo`: the namespa
 manifests of `overlays/contabo` with the values of `.env` and the images' versions of `versions.env`, applied - only a
 workload whose image or configuration changed is rolled out again (a ConfigMap's name carries its content's hash) - a
 wait until everything is rolled out and ready (a pod that crashes again and again, or whose image can't be pulled, fails
-it at once, with its logs), the one-shot jobs run again (`kafka-init`, `grafana-views`), and the shop, Keycloak and
-Grafana checked from the internet. It can be run by hand on the server too. A changed realm file is the one thing it
-doesn't apply - Keycloak imports a realm once - so the run
-warns about it; apply the change in the admin console or by importing the realm again.
+it at once, with its logs), the one-shot jobs run again (`kafka-init`, `grafana-views`, `keycloak-init`), and the
+shop, Keycloak and Grafana checked from the internet. It can be run by hand on the server too. A changed realm file is
+the one thing it doesn't apply - Keycloak imports a realm once - so the run warns about it; apply the change in the admin console or by importing the realm again.
 
 ### What GitHub needs (once)
 
