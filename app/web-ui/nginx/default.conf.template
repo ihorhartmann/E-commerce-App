@@ -1,6 +1,7 @@
 # Rendered by the nginx image's envsubst step from the env vars WEB_UI_PORT and STRIPE_PUBLISHABLE_KEY.
-# nginx serves the app's static files and /config.json only. Caddy stands in front of it (docker/caddy/shop.caddy)
-# and sends the gateway's paths - /api, /oauth2, /login, /logout - to the gateway itself, on the same origin.
+# nginx serves the app's static files and /config.json only. Traefik stands in front of it
+# (infrastructure/kubernetes/base/ecommerce/routes.yaml) and sends the API's and oauth2-proxy's paths to them itself,
+# on the same origin.
 
 server {
     listen ${WEB_UI_PORT};
@@ -23,6 +24,14 @@ server {
     location /images/products/ {
         try_files $uri =404;
         add_header Cache-Control "public, max-age=604800";
+    }
+
+    # An API path reaches nginx only when no route of Traefik's took it: a resource that isn't routed (the payments,
+    # the reservations), or a request turned away (a cookie request from another site). A problem like the services'
+    # own, not the app's page.
+    location /api/ {
+        default_type application/problem+json;
+        return 404 '{"type":"urn:ecommerce:error:ROUTE_NOT_FOUND","title":"Not Found","status":404,"code":"ROUTE_NOT_FOUND","retryable":false}';
     }
 
     location = /config.json {

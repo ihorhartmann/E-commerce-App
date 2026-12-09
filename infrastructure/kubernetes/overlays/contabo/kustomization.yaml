@@ -1,0 +1,71 @@
+# Production: k3s on the Contabo server (infrastructure/contabo). What it adds to base:
+#
+# * HTTPS only: the routes on Traefik's websecure entry point (443) with Let's Encrypt's certificates (cert-manager,
+#   installed with k3s by install.sh), plain HTTP redirected; www.<domain> redirected to the shop;
+# * the images of GHCR, at the versions of versions.env;
+# * NetworkPolicies: a pod takes connections only from the namespaces that have business with it.
+#
+# The site's values (the ${SITE_...} placeholders): site.env, filled from the server's .env.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - tls.yaml
+
+components:
+  - ../../components/k3s-traefik
+  - ../../components/network-policies
+
+images:
+  - name: inventory-service
+    newName: ${IMAGE_PREFIX}/inventory-service
+    newTag: ${INVENTORY_SERVICE_IMAGE_TAG}
+  - name: order-service
+    newName: ${IMAGE_PREFIX}/order-service
+    newTag: ${ORDER_SERVICE_IMAGE_TAG}
+  - name: payment-service
+    newName: ${IMAGE_PREFIX}/payment-service
+    newTag: ${PAYMENT_SERVICE_IMAGE_TAG}
+  - name: shipping-service
+    newName: ${IMAGE_PREFIX}/shipping-service
+    newTag: ${SHIPPING_SERVICE_IMAGE_TAG}
+  - name: web-ui
+    newName: ${IMAGE_PREFIX}/web-ui
+    newTag: ${WEB_UI_IMAGE_TAG}
+
+# every route of the shop, Keycloak and Grafana: on 443, with its certificate
+patches:
+  - target:
+      kind: IngressRoute
+      name: shop
+    patch: |-
+      - op: replace
+        path: /spec/entryPoints
+        value: [websecure]
+      - op: add
+        path: /spec/tls
+        value:
+          secretName: shop-tls
+  - target:
+      kind: IngressRoute
+      name: auth
+    patch: |-
+      - op: replace
+        path: /spec/entryPoints
+        value: [websecure]
+      - op: add
+        path: /spec/tls
+        value:
+          secretName: auth-tls
+  - target:
+      kind: IngressRoute
+      name: grafana
+    patch: |-
+      - op: replace
+        path: /spec/entryPoints
+        value: [websecure]
+      - op: add
+        path: /spec/tls
+        value:
+          secretName: grafana-tls

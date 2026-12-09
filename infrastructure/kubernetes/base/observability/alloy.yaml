@@ -1,0 +1,147 @@
+# The single place the services send their telemetry to (OTLP, the Service alloy:4318), and the one that collects the
+# pods' logs and the infrastructure's metrics (infrastructure/config/alloy/config.alloy). One pod per node: each reads
+# the logs of its own node's pods and its node's file systems.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: observability
+---
+# Reads which pods run where and their logs, and the kubelet's container metrics (cAdvisor) through the API server.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alloy
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/proxy, pods, pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alloy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: observability
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy
+  namespace: observability
+spec:
+  selector:
+    app.kubernetes.io/name: alloy
+  ports:
+    - name: otlp-http
+      port: 4318
+    # its debug UI: `kubectl port-forward -n observability svc/alloy 12345:12345`
+    - name: http
+      port: 12345
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: alloy
+  namespace: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: alloy
+      # the Kafka exporter connects once, when Alloy loads its configuration, and doesn't retry: Alloy would fail to
+      # start until Kafka answers
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: ["sh", "-c", "until nc -z -w 2 kafka.infra 9092 && nc -z -w 2 postgres.infra 5432; do echo waiting for kafka and postgres; sleep 2; done"]
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.21.2
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/var/lib/alloy/data
+            - --server.http.listen-addr=0.0.0.0:12345
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+            - name: http
+              containerPort: 12345
+          env:
+            # the logs of this node's pods only (config.alloy)
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: POSTGRES_USER
+              value: ecommerce
+            - name: POSTGRES_DB
+              value: ecommerce
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 150m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+              readOnly: true
+            # how far each pod's log has been read, so a restarted Alloy neither loses nor resends lines
+            - name: data
+              mountPath: /var/lib/alloy/data
+            # the node's file systems, for the free space of the volumes (prometheus.exporter.unix)
+            - name: rootfs
+              mountPath: /rootfs
+              readOnly: true
+            - name: secret-files
+              # not /run/secrets: the API server's token, which Alloy uses, is mounted under /var/run/secrets (= /run/secrets)
+              mountPath: /etc/alloy-secrets
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-config
+        - name: data
+          hostPath:
+            path: /var/lib/alloy
+            type: DirectoryOrCreate
+        - name: rootfs
+          hostPath:
+            path: /
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: postgres_password
+                path: postgres_password

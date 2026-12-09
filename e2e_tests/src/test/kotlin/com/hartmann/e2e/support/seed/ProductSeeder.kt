@@ -3,13 +3,13 @@ package com.hartmann.e2e.support.seed
 import com.hartmann.e2e.support.api.inventory.CreateProductRequest
 import com.hartmann.e2e.support.api.inventory.InventoryApi
 import com.hartmann.e2e.support.api.inventory.InventoryMoneyDto
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import java.math.BigDecimal
 
 /**
  * Creates the products the scenarios share (Laptop/Keyboard/Mouse) and remembers their ids. The inventory-service
  * starts with its own demo catalog (its catalog seed), so these get whatever ids come after it: a scenario takes the id
- * from here, never assumes one. start() is idempotent, same pattern as DockerComposeStack: the products are created once
+ * from here, never assumes one. start() is idempotent, same pattern as E2eEnvironment: the products are created once
  * per run.
  */
 object ProductSeeder {
@@ -27,7 +27,7 @@ object ProductSeeder {
     }
 
     private fun seed(): Map<String, Long> {
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
         return listOf(
             CreateProductRequest(LAPTOP, "Portable workstation", InventoryMoneyDto(BigDecimal("1299.99"), "EUR"), 10),
             CreateProductRequest(KEYBOARD, "Mechanical keyboard", InventoryMoneyDto(BigDecimal("149.99"), "EUR"), 25),

@@ -1,0 +1,81 @@
+# What the e2e tests reach directly, besides the shop's origin: each service on its own port (the business scenarios
+# call the services themselves), Postgres (the seeders) and Keycloak (the tokens; also its admin console, on
+# http://localhost:8090, KC_HOSTNAME_ADMIN). k3d maps localhost:<port> to these node ports
+# (../../clusters/local/k3d.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-service-nodeport
+  namespace: ecommerce
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: inventory-service
+  ports:
+    - port: 3001
+      nodePort: 30001
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service-nodeport
+  namespace: ecommerce
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: order-service
+  ports:
+    - port: 3002
+      nodePort: 30002
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service-nodeport
+  namespace: ecommerce
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: payment-service
+  ports:
+    - port: 3003
+      nodePort: 30003
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipping-service-nodeport
+  namespace: ecommerce
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: shipping-service
+  ports:
+    - port: 3004
+      nodePort: 30004
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-nodeport
+  namespace: infra
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - port: 5432
+      nodePort: 30432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-nodeport
+  namespace: infra
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - port: 8080
+      nodePort: 30090

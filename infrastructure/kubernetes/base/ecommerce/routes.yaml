@@ -1,0 +1,169 @@
+# The shop's one origin (${SITE_SHOP_HOST}), routed by Traefik, the cluster's Ingress: what a gateway service of our
+# own and Caddy did before. The browser sees one origin for the API, oauth2-proxy and the web UI, so the session cookie
+# and the OAuth2 redirects work without CORS.
+#
+#   /oauth2/*                                    oauth2-proxy (sign in, sign out, who is signed in)
+#   POST /api/v1/webhooks/stripe                 payment-service - Stripe signs it, no user
+#   GET  /api/v1/products, /api/v1/products/*    inventory-service - the catalog is public
+#   /api/v1/orders, /products, /shipments        the services: with a Bearer token of the caller's own (Postman, the
+#                                                e2e tests) as it is; with the session cookie (the browser) after
+#                                                oauth2-proxy put the session's token on it (forward auth)
+#   anything else                                web-ui - its nginx answers 404 for an /api path no route takes
+#
+# The payments, refunds and reservations are not routed: only the order-service calls them, inside the cluster.
+#
+# Priority: explicit, since by default Traefik tries the longest rule first, and the public catalog would lose to the
+# session route: oauth2-proxy and the public routes, then the API (the Bearer and the cookie route of a path never
+# both match - a request either carries a Bearer token or not), last the web UI.
+#
+# A cookie request from another site is not routed to the API at all (Sec-Fetch-Site, which the browsers set
+# themselves and a page can't change): SameSite=Lax already keeps the cookie off such a request, this is a second
+# lock. same-site is turned away too: grafana.<domain> and auth.<domain> are the same site, but have no business with
+# the shop's API. Callers that aren't browsers send no Sec-Fetch-Site.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: shop
+  namespace: ecommerce
+spec:
+  entryPoints: [web]
+  routes:
+    - match: Host(`${SITE_SHOP_HOST}`) && PathPrefix(`/oauth2/`)
+      priority: 100
+      services:
+        - name: oauth2-proxy
+          port: 4180
+
+    - match: Host(`${SITE_SHOP_HOST}`) && Method(`POST`) && Path(`/api/v1/webhooks/stripe`)
+      priority: 90
+      middlewares:
+        - name: api-request-headers
+      services:
+        - name: payment-service
+          port: 3003
+          serversTransport: service-timeouts
+
+    - match: Host(`${SITE_SHOP_HOST}`) && Method(`GET`) && (Path(`/api/v1/products`) || PathPrefix(`/api/v1/products/`))
+      priority: 90
+      middlewares:
+        - name: api-request-headers
+      services:
+        - name: inventory-service
+          port: 3001
+          serversTransport: service-timeouts
+
+    # --- with the caller's own Bearer token
+
+    - match: Host(`${SITE_SHOP_HOST}`) && HeaderRegexp(`Authorization`, `^Bearer `) && (Path(`/api/v1/orders`) || PathPrefix(`/api/v1/orders/`))
+      priority: 50
+      middlewares:
+        - name: api-request-headers
+      services:
+        - name: order-service
+          port: 3002
+          serversTransport: order-timeouts
+    - match: Host(`${SITE_SHOP_HOST}`) && HeaderRegexp(`Authorization`, `^Bearer `) && (Path(`/api/v1/products`) || PathPrefix(`/api/v1/products/`))
+      priority: 50
+      middlewares:
+        - name: api-request-headers
+      services:
+        - name: inventory-service
+          port: 3001
+          serversTransport: service-timeouts
+    - match: Host(`${SITE_SHOP_HOST}`) && HeaderRegexp(`Authorization`, `^Bearer `) && (Path(`/api/v1/shipments`) || PathPrefix(`/api/v1/shipments/`))
+      priority: 50
+      middlewares:
+        - name: api-request-headers
+      services:
+        - name: shipping-service
+          port: 3004
+          serversTransport: service-timeouts
+
+    # --- with the browser's session cookie: forward auth first (it needs the cookie), then the cookie is dropped
+
+    - match: Host(`${SITE_SHOP_HOST}`) && !HeaderRegexp(`Authorization`, `^Bearer `) && !HeaderRegexp(`Sec-Fetch-Site`, `^(cross-site|same-site)$`) && (Path(`/api/v1/orders`) || PathPrefix(`/api/v1/orders/`))
+      priority: 40
+      middlewares:
+        - name: session-auth
+        - name: api-request-headers
+      services:
+        - name: order-service
+          port: 3002
+          serversTransport: order-timeouts
+    - match: Host(`${SITE_SHOP_HOST}`) && !HeaderRegexp(`Authorization`, `^Bearer `) && !HeaderRegexp(`Sec-Fetch-Site`, `^(cross-site|same-site)$`) && (Path(`/api/v1/products`) || PathPrefix(`/api/v1/products/`))
+      priority: 40
+      middlewares:
+        - name: session-auth
+        - name: api-request-headers
+      services:
+        - name: inventory-service
+          port: 3001
+          serversTransport: service-timeouts
+    - match: Host(`${SITE_SHOP_HOST}`) && !HeaderRegexp(`Authorization`, `^Bearer `) && !HeaderRegexp(`Sec-Fetch-Site`, `^(cross-site|same-site)$`) && (Path(`/api/v1/shipments`) || PathPrefix(`/api/v1/shipments/`))
+      priority: 40
+      middlewares:
+        - name: session-auth
+        - name: api-request-headers
+      services:
+        - name: shipping-service
+          port: 3004
+          serversTransport: service-timeouts
+
+    - match: Host(`${SITE_SHOP_HOST}`)
+      priority: 1
+      services:
+        - name: web-ui
+          port: 3000
+---
+# Asks oauth2-proxy whether the request's session cookie is a signed-in user's: 202 with `Authorization: Bearer
+# <access token>`, which replaces whatever Authorization the request had, or its 401, passed back to the browser.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: session-auth
+  namespace: ecommerce
+spec:
+  forwardAuth:
+    address: http://oauth2-proxy.ecommerce:4180/oauth2/auth
+    trustForwardHeader: true
+    authResponseHeaders:
+      - Authorization
+---
+# What reaches a service of the shop's API from outside: no cookie - the services take tokens only - and no
+# X-Correlation-Id - only our services send each other the saga's correlation id; one from a client would put its own
+# value into their log lines. An empty value removes the header.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: api-request-headers
+  namespace: ecommerce
+spec:
+  headers:
+    customRequestHeaders:
+      Cookie: ""
+      X-Correlation-Id: ""
+---
+# A service that can't be connected to is reported (502) after 2s, one that doesn't answer (504) after 10s, instead of
+# the request hanging.
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: service-timeouts
+  namespace: ecommerce
+spec:
+  forwardingTimeouts:
+    dialTimeout: 2s
+    responseHeaderTimeout: 10s
+---
+# Placing an order waits for the inventory- and the payment-service, the payment for Stripe: up to 5s and 35s
+# (order-service's read timeouts). Traefik waits longer than that, so it never gives up on an order the order-service
+# is still placing - the client would be told it failed while it succeeds.
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: order-timeouts
+  namespace: ecommerce
+spec:
+  forwardingTimeouts:
+    dialTimeout: 2s
+    responseHeaderTimeout: 45s

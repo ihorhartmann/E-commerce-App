@@ -1,0 +1,119 @@
+# The certificates, ordered and renewed by cert-manager from Let's Encrypt (ACME, HTTP-01: Let's Encrypt fetches a token
+# from http://<host>/.well-known/acme-challenge/..., which cert-manager serves through an Ingress of its own for as long
+# as the order takes). ${SITE_ACME_CA} is Let's Encrypt's staging CA unless the real one is chosen explicitly: its
+# certificates aren't trusted by browsers, but it has no rate limits worth speaking of - a misconfiguration retried
+# over and over can't lock the domain out of real certificates for a week.
+#
+# A Certificate's Secret lives in the namespace of the IngressRoute that uses it, so each host has its own.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: ${SITE_ACME_CA}
+    privateKeySecretRef:
+      name: letsencrypt-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop
+  namespace: ecommerce
+spec:
+  secretName: shop-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+  dnsNames:
+    - ${SITE_SHOP_HOST}
+    - www.${SITE_SHOP_HOST}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: auth
+  namespace: infra
+spec:
+  secretName: auth-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+  dnsNames:
+    - ${SITE_AUTH_HOST}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  secretName: grafana-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+  dnsNames:
+    - ${SITE_GRAFANA_HOST}
+---
+# http:// to https://, for every host. The lowest priority: cert-manager's challenge routes - longer rules - go first,
+# so Let's Encrypt still fetches its token over plain HTTP.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: redirect-to-https
+  namespace: ecommerce
+spec:
+  entryPoints: [web]
+  routes:
+    - match: PathPrefix(`/`)
+      priority: 1
+      middlewares:
+        - name: redirect-to-https
+      # a route needs a service, but the middleware answers itself: Traefik's own one that does nothing
+      services:
+        - kind: TraefikService
+          name: noop@internal
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-to-https
+  namespace: ecommerce
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# https://www.<domain> to https://<domain>, the same path: the shop has one origin, the session cookie (__Host-) one host
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: www
+  namespace: ecommerce
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`www.${SITE_SHOP_HOST}`)
+      middlewares:
+        - name: www-to-shop
+      # the middleware answers itself, as above
+      services:
+        - kind: TraefikService
+          name: noop@internal
+  tls:
+    secretName: shop-tls
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: www-to-shop
+  namespace: ecommerce
+spec:
+  redirectRegex:
+    regex: ^https://www\.(.*)
+    replacement: https://${1}
+    permanent: true

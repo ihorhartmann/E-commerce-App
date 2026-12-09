@@ -33,7 +33,7 @@ jobs:
           service="${GITHUB_REF_NAME%%/*}"
           version="${GITHUB_REF_NAME#*/}"
           case "${service}" in
-            inventory-service | order-service | payment-service | shipping-service | gateway-service | web-ui) ;;
+            inventory-service | order-service | payment-service | shipping-service | web-ui) ;;
             *)
               echo "::error::'${service}' is no service of ours"
               exit 1 ;;
@@ -66,7 +66,6 @@ jobs:
       order-service: ${{ needs.check.outputs.service == 'order-service' }}
       payment-service: ${{ needs.check.outputs.service == 'payment-service' }}
       shipping-service: ${{ needs.check.outputs.service == 'shipping-service' }}
-      gateway-service: ${{ needs.check.outputs.service == 'gateway-service' }}
       web-ui: ${{ needs.check.outputs.service == 'web-ui' }}
 
   release:

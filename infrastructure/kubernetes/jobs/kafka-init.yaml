@@ -1,0 +1,46 @@
+# Gives the dlt-redrive group a bookmark at the start of every DLT that has none, so its lag is the number of
+# dead-lettered messages still waiting for a redrive or a discard (infrastructure/config/kafka/init-dlt-redrive.sh). The
+# services declare their DLTs at startup: it waits until all four are ready.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+  namespace: infra
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-init
+    spec:
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -c
+            - >-
+              until nc -z -w 2 kafka.infra 9092
+              && wget -q -O /dev/null http://inventory-service.ecommerce:3001/health/readiness
+              && wget -q -O /dev/null http://order-service.ecommerce:3002/health/readiness
+              && wget -q -O /dev/null http://payment-service.ecommerce:3003/health/readiness
+              && wget -q -O /dev/null http://shipping-service.ecommerce:3004/health/readiness;
+              do echo waiting for kafka and the services; sleep 5; done
+      containers:
+        - name: kafka-init
+          image: apache/kafka:4.3.1
+          command: ["sh", "/opt/kafka-init/init-dlt-redrive.sh"]
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVER
+              value: kafka.infra:9092
+          volumeMounts:
+            - name: script
+              mountPath: /opt/kafka-init
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: kafka-init

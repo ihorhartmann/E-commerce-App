@@ -1,0 +1,30 @@
+# k3s installs Traefik from its Helm chart and merges these values into its own: k3s redeploys Traefik when they change.
+#
+# * The access log, one JSON line per request, on stdout: what the gateway's `received http request` was. Alloy masks
+#   the visitors' addresses in it (infrastructure/config/alloy/config.alloy).
+# * Its metrics per router - requests, durations, status codes - on the metrics port Alloy scrapes, with the same
+#   explicit buckets as the services', so the percentiles compare.
+# * A span for every request, the trace's root, which the services continue (traceparent): sent to Alloy over OTLP.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    logs:
+      access:
+        enabled: true
+        format: json
+    metrics:
+      prometheus:
+        addRoutersLabels: true
+        buckets: "0.005,0.01,0.025,0.05,0.075,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10"
+    tracing:
+      serviceName: traefik
+      sampleRate: 1.0
+      otlp:
+        enabled: true
+        http:
+          enabled: true
+          endpoint: http://alloy.observability.svc.cluster.local:4318/v1/traces

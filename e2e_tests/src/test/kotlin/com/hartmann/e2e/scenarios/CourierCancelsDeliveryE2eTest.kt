@@ -1,13 +1,13 @@
 package com.hartmann.e2e.scenarios
 
-import com.hartmann.e2e.support.api.common.assertProblem
+import com.hartmann.e2e.support.api.response.util.assertProblem
 import com.hartmann.e2e.support.api.inventory.InventoryApi
 import com.hartmann.e2e.support.api.order.OrderApi
 import com.hartmann.e2e.support.api.order.OrderResponse
 import com.hartmann.e2e.support.api.payment.PaymentApi
 import com.hartmann.e2e.support.api.shipping.ShippingApi
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
@@ -20,10 +20,14 @@ class CourierCancelsDeliveryE2eTest : E2eScenarioTest() {
 
     /** Places and pays an order, and has courier1 pick its shipment up; waits until the order knows about the pickup. */
     private fun orderInDelivery(productId: Long): OrderResponse {
-        val orderUrl = DockerComposeStack.orderServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
         val processingOrder =
-            E2eSharedSteps.placeOrderUntilShipmentCreated(orderUrl, DockerComposeStack.paymentServiceUrl, productId, 1)
-        ShippingApi.pickup(DockerComposeStack.shippingServiceUrl, TestUser.COURIER1, requireNotNull(processingOrder.shipment).id)
+            E2eSharedSteps.placeOrderUntilShipmentCreated(orderUrl, E2eEnvironment.paymentServiceUrl, productId, 1)
+        ShippingApi.pickup(
+            E2eEnvironment.shippingServiceUrl,
+            TestUser.COURIER1,
+            requireNotNull(processingOrder.shipment).id
+        )
 
         lateinit var orderInDelivery: OrderResponse
         await().atMost(AWAIT_TIMEOUT).untilAsserted {
@@ -35,10 +39,10 @@ class CourierCancelsDeliveryE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel shipment - recipient unavailable fails the delivery, refunds the customer and restocks the returned goods`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
-        val paymentUrl = DockerComposeStack.paymentServiceUrl
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
+        val paymentUrl = E2eEnvironment.paymentServiceUrl
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
         val reason = "RecipientUnavailable"
         val product = E2eSharedSteps.createScenarioProduct(inventoryUrl, BigDecimal("79.99"))
         val order = orderInDelivery(product.id)
@@ -81,10 +85,10 @@ class CourierCancelsDeliveryE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel shipment - recipient refusing the goods cancels the order by the customer`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
         val reason = "RecipientRefused"
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, BigDecimal("79.99"))
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, BigDecimal("79.99"))
         val order = orderInDelivery(product.id)
         val shipmentId = requireNotNull(order.shipment).id
 
@@ -103,16 +107,16 @@ class CourierCancelsDeliveryE2eTest : E2eScenarioTest() {
         val orderAfterRequest = OrderApi.cancelOrder(orderUrl, TestUser.CLIENT1, order.id)
         assertThat(orderAfterRequest.status).isEqualTo("CANCELLED")
         assertThat(orderAfterRequest.cancellationReason).isEqualTo("CANCELLED_BY_CUSTOMER")
-        assertThat(PaymentApi.getRefundsByOrderId(DockerComposeStack.paymentServiceUrl, order.id)).hasSize(1)
+        assertThat(PaymentApi.getRefundsByOrderId(E2eEnvironment.paymentServiceUrl, order.id)).hasSize(1)
     }
 
     @Test
     fun `cancel shipment - forbidden before pickup, when no courier has the goods yet`() {
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, BigDecimal("79.99"))
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, BigDecimal("79.99"))
         val order = E2eSharedSteps.placeOrderUntilShipmentCreated(
-            DockerComposeStack.orderServiceUrl,
-            DockerComposeStack.paymentServiceUrl,
+            E2eEnvironment.orderServiceUrl,
+            E2eEnvironment.paymentServiceUrl,
             product.id,
             1,
         )

@@ -1,7 +1,7 @@
 package com.hartmann.e2e.scenarios
 
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import com.hartmann.e2e.support.api.inventory.InventoryApi
 import com.hartmann.e2e.support.api.order.OrderApi
@@ -17,9 +17,9 @@ class PaymentConfirmationFailsE2eTest : E2eScenarioTest() {
 
     @Test
     fun `place order - a declined card leaves the reservation held so retrying the same PaymentIntent with a valid card still completes the order`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
-        val paymentUrl = DockerComposeStack.paymentServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
+        val paymentUrl = E2eEnvironment.paymentServiceUrl
 
         val productId = ProductSeeder.keyboardId
         val quantity = 1

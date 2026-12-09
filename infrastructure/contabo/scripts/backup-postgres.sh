@@ -6,7 +6,7 @@
 #
 #   infrastructure/contabo/scripts/backup-postgres.sh
 #
-# * pg_dump runs inside the postgres container, over its local socket: no password anywhere.
+# * pg_dump runs inside the postgres pod (kubectl exec), over its local socket: no password anywhere.
 # * The custom format (-Fc) is compressed, and pg_restore takes the whole database or a single schema or table out of
 #   it - infrastructure/contabo/README.md says how.
 # * A dump is written to a temporary file and renamed only once it is complete and pg_restore can read it, so a dump
@@ -38,12 +38,12 @@ temporary="${file}.partial"
 trap 'rm -f "${temporary}"' EXIT
 
 # $POSTGRES_USER and $POSTGRES_DB are expanded inside the container, from its own environment.
-# < /dev/null: otherwise `exec -T` swallows this script's stdin.
+# < /dev/null: otherwise `kubectl exec` swallows this script's stdin.
 # shellcheck disable=SC2016
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' < /dev/null > "${temporary}"
+kubectl exec --namespace infra statefulset/postgres -- sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' < /dev/null > "${temporary}"
 
 # a dump pg_restore can't list is no backup
-docker compose exec -T postgres pg_restore --list < "${temporary}" > /dev/null
+kubectl exec --stdin --namespace infra statefulset/postgres -- pg_restore --list < "${temporary}" > /dev/null
 [[ -s "${temporary}" ]]
 mv "${temporary}" "${file}"
 log "postgres backup written: ${file} ($(du -h "${file}" | cut -f1))"

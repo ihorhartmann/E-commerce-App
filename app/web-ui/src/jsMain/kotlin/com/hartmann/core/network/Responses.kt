@@ -44,7 +44,7 @@ private fun errorMessage(status: HttpStatusCode, problem: ProblemResponse?): Str
     return problem?.detail?.takeIf { it.isNotBlank() }
         ?: problem?.title?.takeIf { it.isNotBlank() }
         ?: when (status) {
-            // e.g. the gateway rejecting a missing CSRF token, with no problem body
+            // e.g. oauth2-proxy or the Ingress turning the request away, with no problem body
             HttpStatusCode.Forbidden -> "You don't have access to this."
             HttpStatusCode.ServiceUnavailable -> "The service is busy right now. Try again."
             else -> "The request was rejected (${status.value})."

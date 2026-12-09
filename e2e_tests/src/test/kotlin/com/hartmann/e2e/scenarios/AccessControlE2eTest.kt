@@ -1,6 +1,6 @@
 package com.hartmann.e2e.scenarios
 
-import com.hartmann.e2e.support.api.common.assertProblem
+import com.hartmann.e2e.support.api.response.util.assertProblem
 import com.hartmann.e2e.support.api.order.AddressRequest
 import com.hartmann.e2e.support.api.order.OrderApi
 import com.hartmann.e2e.support.api.order.OrderItemRequest
@@ -8,7 +8,7 @@ import com.hartmann.e2e.support.api.order.PlaceOrderRequest
 import com.hartmann.e2e.support.api.shipping.ShippingApi
 import com.hartmann.e2e.support.auth.TestUser
 import com.hartmann.e2e.support.auth.givenAs
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import com.hartmann.e2e.support.seed.ProductSeeder
 import io.restassured.RestAssured.given
@@ -34,7 +34,7 @@ class AccessControlE2eTest : E2eScenarioTest() {
             .contentType(ContentType.JSON)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .body(placeOrderRequest(ProductSeeder.mouseId))
-            .post("${DockerComposeStack.orderServiceUrl}/api/v1/orders")
+            .post("${E2eEnvironment.orderServiceUrl}/api/v1/orders")
             .then()
 
         assertProblem(response, HttpURLConnection.HTTP_UNAUTHORIZED, "ORDER.MISSING_BEARER_TOKEN")
@@ -43,7 +43,7 @@ class AccessControlE2eTest : E2eScenarioTest() {
     @Test
     fun `place order - forbidden to a courier`() {
         val response = OrderApi.placeOrder(
-            DockerComposeStack.orderServiceUrl,
+            E2eEnvironment.orderServiceUrl,
             TestUser.COURIER1,
             placeOrderRequest(ProductSeeder.mouseId),
         )
@@ -53,7 +53,7 @@ class AccessControlE2eTest : E2eScenarioTest() {
 
     @Test
     fun `get order - another customer's order is reported as not found`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
         val order = E2eSharedSteps.placeOrder(orderUrl, ProductSeeder.mouseId, 1, customer = TestUser.CLIENT1)
 
         val ownerStatusCode = OrderApi.findOrder(orderUrl, TestUser.CLIENT1, order.id).extract().statusCode()
@@ -66,13 +66,11 @@ class AccessControlE2eTest : E2eScenarioTest() {
 
     @Test
     fun `shipment - open to every courier without its street until pickup, then the picking courier's only`() {
-        val shippingUrl = DockerComposeStack.shippingServiceUrl
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, BigDecimal("79.99"))
-        val firstPage = 0
-        val pageSize = 100
+        val shippingUrl = E2eEnvironment.shippingServiceUrl
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, BigDecimal("79.99"))
         val order = E2eSharedSteps.placeOrderUntilShipmentCreated(
-            DockerComposeStack.orderServiceUrl,
-            DockerComposeStack.paymentServiceUrl,
+            E2eEnvironment.orderServiceUrl,
+            E2eEnvironment.paymentServiceUrl,
             product.id,
             1,
             customer = TestUser.CLIENT1,
@@ -87,15 +85,17 @@ class AccessControlE2eTest : E2eScenarioTest() {
         val beforePickup = ShippingApi.getShipment(shippingUrl, TestUser.COURIER2, shipmentId)
         assertThat(beforePickup.address.city).isEqualTo("Kyiv")
         assertThat(beforePickup.address.line1).isNull()
-        val availableIds = ShippingApi.getAvailableShipments(shippingUrl, TestUser.COURIER2, firstPage, pageSize).items.map { it.id }
+        val availableIds = ShippingApi.getAllAvailableShipments(shippingUrl, TestUser.COURIER2).map { it.id }
         assertThat(availableIds).contains(shipmentId)
 
         // the pickup makes it courier1's: only they see the street and have it in their own list
         ShippingApi.pickup(shippingUrl, TestUser.COURIER1, shipmentId)
         assertThat(ShippingApi.getShipment(shippingUrl, TestUser.COURIER1, shipmentId).address.line1).isEqualTo("Khreshchatyk 1")
         assertThat(ShippingApi.getShipment(shippingUrl, TestUser.COURIER2, shipmentId).address.line1).isNull()
-        assertThat(ShippingApi.getCourierActiveShipments(shippingUrl, TestUser.COURIER1, firstPage, pageSize).items.map { it.id }).contains(shipmentId)
-        assertThat(ShippingApi.getCourierActiveShipments(shippingUrl, TestUser.COURIER2, firstPage, pageSize).items.map { it.id }).doesNotContain(shipmentId)
+        assertThat(ShippingApi.getAllCourierActiveShipments(shippingUrl, TestUser.COURIER1).map { it.id })
+            .contains(shipmentId)
+        assertThat(ShippingApi.getAllCourierActiveShipments(shippingUrl, TestUser.COURIER2).map { it.id })
+            .doesNotContain(shipmentId)
 
         val secondPickupResponse = ShippingApi.transition(shippingUrl, TestUser.COURIER2, shipmentId, "pickup")
         val otherCourierDeliverResponse = ShippingApi.transition(shippingUrl, TestUser.COURIER2, shipmentId, "deliver")
@@ -107,7 +107,8 @@ class AccessControlE2eTest : E2eScenarioTest() {
         // a delivered shipment needs nothing more from the courier, so it leaves their list
         val delivered = ShippingApi.deliver(shippingUrl, TestUser.COURIER1, shipmentId)
         assertThat(delivered.status).isEqualTo("Delivered")
-        assertThat(ShippingApi.getCourierActiveShipments(shippingUrl, TestUser.COURIER1, firstPage, pageSize).items.map { it.id }).doesNotContain(shipmentId)
+        assertThat(ShippingApi.getAllCourierActiveShipments(shippingUrl, TestUser.COURIER1).map { it.id })
+            .doesNotContain(shipmentId)
     }
 
     @Test
@@ -117,13 +118,13 @@ class AccessControlE2eTest : E2eScenarioTest() {
             .contentType(ContentType.JSON)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .body("{}")
-            .post("${DockerComposeStack.inventoryServiceUrl}/api/v1/reservations")
+            .post("${E2eEnvironment.inventoryServiceUrl}/api/v1/reservations")
             .then()
         val paymentResponse = givenAs(TestUser.CLIENT1)
             .contentType(ContentType.JSON)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .body("{}")
-            .post("${DockerComposeStack.paymentServiceUrl}/api/v1/payments")
+            .post("${E2eEnvironment.paymentServiceUrl}/api/v1/payments")
             .then()
 
         assertProblem(reservationResponse, HttpURLConnection.HTTP_FORBIDDEN, "INVENTORY.ACCESS_DENIED")

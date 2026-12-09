@@ -1,7 +1,7 @@
 package com.hartmann.e2e.support.auth
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import io.restassured.RestAssured
 import io.restassured.specification.RequestSpecification
 import java.net.HttpURLConnection
@@ -38,7 +38,7 @@ object TokenProvider {
             .formParam("client_id", CLIENT_ID)
             .formParam("username", user.username)
             .formParam("password", user.password)
-            .post(DockerComposeStack.keycloakTokenUrl)
+            .post(E2eEnvironment.keycloakTokenUrl)
             .then()
             .statusCode(HttpURLConnection.HTTP_OK)
             .extract()

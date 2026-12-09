@@ -12,13 +12,12 @@ import kotlinx.browser.window
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
-private const val CSRF_HEADER = "X-XSRF-TOKEN"
 const val IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 private val MUTATING_METHODS = setOf(HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete)
 
 /**
- * The one HTTP client of the app. Requests go to the page's own origin, which Caddy (or the dev server) forwards to
- * the gateway, so the browser attaches the session cookie on its own.
+ * The one HTTP client of the app. Requests go to the page's own origin, which Traefik (or the dev server) routes to
+ * oauth2-proxy and the services, so the browser attaches the session cookie on its own.
  */
 fun createHttpClient(): HttpClient = HttpClient(Js) {
     // error statuses are turned into ApiException by ensureSuccess/bodyOrThrow, with the body's message
@@ -44,17 +43,16 @@ fun createHttpClient(): HttpClient = HttpClient(Js) {
 }
 
 /**
- * Adds to every state-changing request the CSRF token the gateway expects back from a session (cookie) request, and
- * the Idempotency-Key the services require. The key is set once per request: [HttpRequestRetry] resends the same
- * request, so a retry reuses it. A request that already carries one keeps it - the checkout sends its order again with
- * the same key when the user retries it after an error.
+ * Adds to every state-changing request the Idempotency-Key the services require. The key is set once per request:
+ * [HttpRequestRetry] resends the same request, so a retry reuses it. A request that already carries one keeps it - the
+ * checkout sends its order again with the same key when the user retries it after an error. No CSRF token: the
+ * session cookie is SameSite=Lax and the Ingress turns cross-site API requests away (infrastructure/kubernetes).
  */
 private val MutatingRequestHeaders = createClientPlugin("MutatingRequestHeaders") {
     onRequest { request, _ ->
         if (request.method !in MUTATING_METHODS) {
             return@onRequest
         }
-        readCookie(CSRF_COOKIE)?.let { request.headers[CSRF_HEADER] = it }
         if (!request.headers.contains(IDEMPOTENCY_KEY_HEADER)) {
             request.headers[IDEMPOTENCY_KEY_HEADER] = Uuid.random().toString()
         }

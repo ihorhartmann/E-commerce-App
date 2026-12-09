@@ -5,7 +5,7 @@ import com.hartmann.e2e.support.api.order.OrderApi
 import com.hartmann.e2e.support.api.payment.PaymentApi
 import com.hartmann.e2e.support.api.payment.StripeApi
 import com.hartmann.e2e.support.auth.TestUser
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
@@ -22,9 +22,9 @@ class CustomerCancelBeforePaymentE2eTest : E2eScenarioTest() {
 
     @Test
     fun `cancel order - before payment cancels the payment at Stripe, then the order, and releases the reservation`() {
-        val orderUrl = DockerComposeStack.orderServiceUrl
-        val inventoryUrl = DockerComposeStack.inventoryServiceUrl
-        val paymentUrl = DockerComposeStack.paymentServiceUrl
+        val orderUrl = E2eEnvironment.orderServiceUrl
+        val inventoryUrl = E2eEnvironment.inventoryServiceUrl
+        val paymentUrl = E2eEnvironment.paymentServiceUrl
         val product = E2eSharedSteps.createScenarioProduct(inventoryUrl, BigDecimal("79.99"))
         val order = E2eSharedSteps.placeOrder(orderUrl, product.id, 1)
         val clientSecret = requireNotNull(order.clientSecret)

@@ -1,6 +1,7 @@
 /*
- * The glass look shared by the web UI and the Keycloak login theme: docker-compose mounts this very file into the
- * theme (docker/keycloak/themes/ecommerce), so the sign-in pages match the app. Keep it free of app-only selectors.
+ * The glass look shared by the web UI and the Keycloak login theme: the cluster mounts this very file into the
+ * theme (infrastructure/kubernetes/base/configmaps/kustomization.yaml, keycloak-theme), so the sign-in pages match the
+ * app. Keep it free of app-only selectors.
  */
 
 :root {

@@ -1,0 +1,61 @@
+# The views grafana_reader may read, and nothing else (infrastructure/config/postgres/grafana-views.sql) - once the
+# order-service's migrations have created its tables: it waits until the order-service is ready. Runs at every
+# deployment, so a database initialized before the file existed ends up the same.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: grafana-views
+  namespace: infra
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana-views
+    spec:
+      enableServiceLinks: false
+      # no token of the API server: the pod doesn't use it - and its mount, under /var/run/secrets (= /run/secrets),
+      # would collide with the secrets mounted at /run/secrets
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -c
+            - >-
+              until wget -q -O /dev/null http://order-service.ecommerce:3002/health/readiness;
+              do echo waiting for the order-service; sleep 5; done
+      containers:
+        - name: grafana-views
+          image: postgres:18-alpine
+          command:
+            - sh
+            - -c
+            - >-
+              PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql -v ON_ERROR_STOP=1 -h postgres.infra
+              -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v owner="$POSTGRES_USER" -f /opt/grafana-views/grafana-views.sql
+          env:
+            - name: POSTGRES_USER
+              value: ecommerce
+            - name: POSTGRES_DB
+              value: ecommerce
+          volumeMounts:
+            - name: script
+              mountPath: /opt/grafana-views
+              readOnly: true
+            - name: secret-files
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: grafana-views
+        - name: secret-files
+          secret:
+            secretName: secrets
+            items:
+              - key: postgres_password
+                path: postgres_password

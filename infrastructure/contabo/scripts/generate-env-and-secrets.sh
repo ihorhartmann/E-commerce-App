@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Writes the server's configuration next to docker-compose.yaml: .env, from example.env and prod.example.env, with no
-# secret in it, and secrets/, one file per secret (docker-compose.prod.yaml mounts them as Docker secrets). Run it on
-# the server, in the repository's folder:
+# Writes the server's configuration in the repository's folder: .env, from example.env and prod.example.env, with no
+# secret in it, and secrets/, one file per secret (deploy.sh turns them into the namespaces' Kubernetes Secrets,
+# infrastructure/kubernetes/scripts/apply-secrets.sh). Run it on the server, in the repository's folder:
 #
 #   infrastructure/contabo/scripts/generate-env-and-secrets.sh
 #
@@ -30,7 +30,8 @@ readonly generated=(
   GRAFANA_ADMIN_PASSWORD
   KEYCLOAK_ADMIN_PASSWORD
   APP_ADMIN_PASSWORD
-  GATEWAY_CLIENT_SECRET
+  OAUTH2_PROXY_CLIENT_SECRET
+  OAUTH2_PROXY_COOKIE_SECRET
   ORDER_SERVICE_CLIENT_SECRET
   GRAFANA_CLIENT_SECRET
   INTERNAL_ADMIN_PASSWORD
@@ -56,6 +57,12 @@ readonly obsolete=(
   E2E_COURIER1_PASSWORD
   E2E_COURIER2_PASSWORD
   E2E_ADMIN_PASSWORD
+  # the Docker Compose stack's: the hosts are derived from DOMAIN now (infrastructure/kubernetes/overlays/contabo)
+  COMPOSE_FILE
+  KEYCLOAK_URL
+  GATEWAY_PUBLIC_URL
+  WEB_UI_PUBLIC_URL
+  GRAFANA_PUBLIC_URL
 )
 readonly all_secrets=("${generated[@]}" "${secrets_by_hand[@]}")
 
@@ -131,7 +138,12 @@ done <<< "${template}"
 
 for name in "${generated[@]}"; do
   if [[ ! -s "$(secret_file "${name}")" ]]; then
-    write_secret "${name}" "$(openssl rand -hex 32)"
+    # oauth2-proxy's cookie key is an AES key: exactly 32 bytes - 32 hex characters
+    if [[ "${name}" == OAUTH2_PROXY_COOKIE_SECRET ]]; then
+      write_secret "${name}" "$(openssl rand -hex 16)"
+    else
+      write_secret "${name}" "$(openssl rand -hex 32)"
+    fi
     echo "generated secrets/${name,,}"
   fi
 done
@@ -139,7 +151,7 @@ done
 missing=()
 for name in "${secrets_by_hand[@]}"; do
   file="$(secret_file "${name}")"
-  # an empty file, so that docker compose finds every secret it mounts; filled by hand
+  # an empty file, so that every secret has its file; filled by hand
   [[ -e "${file}" ]] || { : > "${file}"; chmod 644 "${file}"; }
   [[ -s "${file}" ]] || missing+=("secrets/${name,,}")
 done

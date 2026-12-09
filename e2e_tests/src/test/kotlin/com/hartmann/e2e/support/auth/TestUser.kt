@@ -1,8 +1,8 @@
 package com.hartmann.e2e.support.auth
 
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 
-/** The users of docker/keycloak/realm-ecommerce.json. */
+/** The users of infrastructure/config/keycloak/realm-ecommerce.json. */
 enum class TestUser(val username: String) {
     CLIENT1("client1"),
     CLIENT2("client2"),
@@ -15,7 +15,7 @@ enum class TestUser(val username: String) {
     val password: String
         get() = when (this) {
             CLIENT1, CLIENT2, COURIER1, COURIER2 -> "demo"
-            ADMIN -> DockerComposeStack.requiredEnv(ADMIN_PASSWORD_ENV)
+            ADMIN -> E2eEnvironment.requiredEnv(ADMIN_PASSWORD_ENV)
         }
 }
 

@@ -1,6 +1,6 @@
 package com.hartmann.e2e.support.config
 
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.seed.OrderSequenceSeeder
 import com.hartmann.e2e.support.seed.ProductSeeder
 import com.hartmann.e2e.support.stripe.StripeCliListener
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.extension.ExtensionContext
 class E2eConfigExtension : BeforeAllCallback {
     override fun beforeAll(context: ExtensionContext) {
         RestAssuredJsonConfig.apply()
-        DockerComposeStack.start()
+        E2eEnvironment.awaitReady()
         OrderSequenceSeeder.start()
         ProductSeeder.start()
         StripeCliListener.start()
@@ -27,12 +27,11 @@ class E2eConfigExtension : BeforeAllCallback {
         context.root.getStore(ExtensionContext.Namespace.GLOBAL).getOrComputeIfAbsent(SHUTDOWN_KEY) {
             ExtensionContext.Store.CloseableResource {
                 StripeCliListener.stop()
-                DockerComposeStack.stop()
             }
         }
     }
 
     private companion object {
-        const val SHUTDOWN_KEY = "dockerComposeStackShutdown"
+        const val SHUTDOWN_KEY = "stripeCliListenerShutdown"
     }
 }

@@ -3,7 +3,7 @@ package com.hartmann.e2e.scenarios
 import com.hartmann.e2e.support.api.order.OrderResponse
 import com.hartmann.e2e.support.auth.TestUser
 import com.hartmann.e2e.support.auth.givenAs
-import com.hartmann.e2e.support.docker.DockerComposeStack
+import com.hartmann.e2e.support.environment.E2eEnvironment
 import com.hartmann.e2e.support.e2e.E2eSharedSteps
 import io.restassured.http.ContentType
 import org.assertj.core.api.Assertions.assertThat
@@ -18,7 +18,7 @@ class OrderPricingE2eTest : E2eScenarioTest() {
     fun `place order - named and priced by the inventory, whatever price the customer sends`() {
         val unitPrice = BigDecimal("79.99")
         val quantity = 2
-        val product = E2eSharedSteps.createScenarioProduct(DockerComposeStack.inventoryServiceUrl, unitPrice)
+        val product = E2eSharedSteps.createScenarioProduct(E2eEnvironment.inventoryServiceUrl, unitPrice)
         // a customer trying to name their own price, as the API once allowed
         val requestBody = """
             {
@@ -31,7 +31,7 @@ class OrderPricingE2eTest : E2eScenarioTest() {
             .contentType(ContentType.JSON)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .body(requestBody)
-            .post("${DockerComposeStack.orderServiceUrl}/api/v1/orders")
+            .post("${E2eEnvironment.orderServiceUrl}/api/v1/orders")
             .then()
             .statusCode(HttpURLConnection.HTTP_CREATED)
             .extract().`as`(OrderResponse::class.java)

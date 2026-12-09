@@ -1,0 +1,57 @@
+# oauth2-proxy's configuration (its "alpha" format: the only one that can put the access token into a response
+# header). Generated into the ConfigMap oauth2-proxy-config
+# (infrastructure/kubernetes/base/configmaps/kustomization.yaml).
+#
+# Keycloak is reached two ways: the browser on its public URL (${SITE_AUTH_URL}, the tokens' issuer), oauth2-proxy
+# itself inside the cluster - so there is no discovery (the discovery document lists the public URLs only), every
+# endpoint is named here.
+upstreamConfig:
+  upstreams:
+    # oauth2-proxy needs an upstream, but proxies nothing: Traefik asks its own /oauth2/auth (forward auth, routes.yaml)
+    # and routes nothing but /oauth2/* to it - any other path would get this static 202
+    - id: forward-auth
+      path: /
+      static: true
+      staticCode: 202
+
+# the session's access token, for Traefik to put on the request to the service (authResponseHeaders, routes.yaml)
+injectResponseHeaders:
+  - name: Authorization
+    values:
+      - claimSource:
+          claim: access_token
+          prefix: "Bearer "
+
+server:
+  bindAddress: 0.0.0.0:4180
+
+metricsServer:
+  bindAddress: 0.0.0.0:44180
+
+providers:
+  - id: keycloak
+    provider: oidc
+    name: Keycloak
+    clientID: oauth2-proxy
+    clientSecretFile: /run/secrets/oauth2_proxy_client_secret
+    scope: openid profile email
+    code_challenge_method: S256
+    loginURL: ${SITE_AUTH_URL}/realms/ecommerce/protocol/openid-connect/auth
+    redeemURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/token
+    profileURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/userinfo
+    validateURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/userinfo
+    # signing out ends the Keycloak session too, otherwise the next sign-in would go through without a password
+    backendLogoutURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/logout?id_token_hint={id_token}
+    oidcConfig:
+      issuerURL: ${SITE_AUTH_URL}/realms/ecommerce
+      skipDiscovery: true
+      jwksURL: http://keycloak.infra:8080/realms/ecommerce/protocol/openid-connect/certs
+      # the user is the token's sub - the id the services know a customer by - and the realm roles come in the
+      # claim `roles` (the client's mapper in infrastructure/config/keycloak/realm-ecommerce.json), for
+      # /oauth2/userinfo's `groups`
+      userIDClaim: sub
+      emailClaim: email
+      groupsClaim: roles
+      audienceClaims: [aud]
+      # a customer who signed up hasn't necessarily confirmed the address; the shop doesn't ask them to
+      insecureAllowUnverifiedEmail: true

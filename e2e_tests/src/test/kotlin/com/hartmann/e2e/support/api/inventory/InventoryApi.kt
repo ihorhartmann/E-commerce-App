@@ -1,5 +1,7 @@
 package com.hartmann.e2e.support.api.inventory
 
+import com.hartmann.e2e.support.api.response.util.MAX_PAGE_SIZE
+import com.hartmann.e2e.support.api.response.util.itemsFromAllPages
 import com.hartmann.e2e.support.auth.TestUser
 import com.hartmann.e2e.support.auth.givenAs
 import io.restassured.RestAssured.given
@@ -39,4 +41,8 @@ object InventoryApi {
         doGetProducts(baseUrl, page, size)
             .statusCode(HttpURLConnection.HTTP_OK)
             .extract().`as`(ListProductsResponse::class.java)
+
+    /** The whole catalog, in id order, every page of it. */
+    fun getAllProducts(baseUrl: String): List<CatalogProductResponse> =
+        itemsFromAllPages { page -> getProducts(baseUrl, page, MAX_PAGE_SIZE).let { it.items to it.totalPages } }
 }
